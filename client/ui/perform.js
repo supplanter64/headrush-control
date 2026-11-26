@@ -91,6 +91,9 @@ async function step(delta) {
       const c = await modal('Unsaved changes on the unit', 'The unit is asking whether to keep changes to this rig. Save on the unit if you want to keep them.',
         [{ label: 'Cancel' }, { label: 'Discard and switch', danger: true }]);
       await post('/api/rig/dialog', { action: c === 'Cancel' ? 'cancel' : 'discard' });
+      if (c !== 'Cancel') await Promise.all([loadRigs(), loadSwitches()]);
+    } else {
+      await Promise.all([loadRigs(), loadSwitches()]);
     }
   } catch (e) { toast(e.message); }
 }
@@ -230,6 +233,7 @@ const micPanel = initMicPanel({ button: $('#micBtn'), toast });
 function connect() {
   const es = new EventSource('/events');
   es.addEventListener('change', (e) => onChange(JSON.parse(e.data)));
+  es.addEventListener('structure', () => { rigT = soon(loadRigs, rigT); fsT = soon(loadSwitches, fsT); });
   es.addEventListener('edited', (e) => { S.edited = JSON.parse(e.data).edited; renderRig(); });
   es.addEventListener('units', (e) => connPanel.onUnitsEvent(JSON.parse(e.data)));
   es.addEventListener('device', (e) => {
@@ -278,7 +282,9 @@ initPerformControls({
 
 // Keep the screen awake on stage (works on localhost/https; silently skipped elsewhere).
 async function wake() { try { await navigator.wakeLock?.request('screen'); } catch {} }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wake(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') { wake(); loadRigs(); loadSwitches(); }
+});
 wake();
 
 fetch('/api/tuner').then((r) => r.json()).then((t) => { S.tuner = t; renderTuner(); }).catch(() => {});
