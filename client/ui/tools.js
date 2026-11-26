@@ -1,8 +1,44 @@
 // Shared interactive panels for both Editor and Performance views:
+//  - Theme persistence (Dark / High-Contrast Stage / Sunlight)
 //  - Connection status & unit host switcher + LAN QR code for phones/iPads
 //  - Interactive Tempo & Tap Tempo popover
 //  - Drum Machine control panel
 import { qrSvg } from './qr.js';
+
+const THEME_KEY = 'hrTheme';
+const THEME_META_COLOR = { dark: '#0e0f11', contrast: '#000000', sunlight: '#eef2f6' };
+const THEME_LABELS = { dark: 'Dark', contrast: 'High Contrast', sunlight: 'Sunlight' };
+const themeListeners = new Set();
+
+export function getTheme() {
+  const t = localStorage.getItem(THEME_KEY);
+  return ['dark', 'contrast', 'sunlight'].includes(t) ? t : 'dark';
+}
+
+export function applyTheme(theme) {
+  const valid = ['dark', 'contrast', 'sunlight'].includes(theme) ? theme : 'dark';
+  document.documentElement.dataset.theme = valid;
+  localStorage.setItem(THEME_KEY, valid);
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', THEME_META_COLOR[valid]);
+  for (const fn of themeListeners) fn(valid);
+  return valid;
+}
+
+export function cycleTheme() {
+  const order = ['dark', 'contrast', 'sunlight'];
+  const next = order[(order.indexOf(getTheme()) + 1) % order.length];
+  return applyTheme(next);
+}
+
+export function onThemeChange(fn) {
+  themeListeners.add(fn);
+  fn(getTheme());
+  return () => themeListeners.delete(fn);
+}
+
+// Apply saved theme immediately on module load (works on both Editor & Performance Mode).
+applyTheme(getTheme());
 
 const el = (tag, attrs = {}, ...kids) => {
   const n = document.createElement(tag);
@@ -401,8 +437,21 @@ export function initConnectionPanel({ button, toast, defaultQr = 'perform' }) {
         el('span', { class: `pill ${bridge.lanEnabled && primaryUrl ? 'ok' : ''}` }, bridge.lanEnabled ? `:${bridge.port}` : 'Local only')),
       lanBody);
 
-    pop.replaceChildren(unitSection, lanSection);
+    const curTheme = getTheme();
+    const displaySection = el('div', { class: 'pop-section' },
+      el('div', { class: 'pop-head' },
+        el('span', { class: 'label' }, 'Display theme'),
+        el('span', { class: 'pill' }, THEME_LABELS[curTheme])),
+      el('div', { class: 'seg' },
+        ...['dark', 'contrast', 'sunlight'].map((t) => el('button', {
+          class: curTheme === t ? 'active' : '',
+          onclick: () => { applyTheme(t); render(); toast?.(`Theme: ${THEME_LABELS[t]}`, true); },
+        }, THEME_LABELS[t]))));
+
+    pop.replaceChildren(unitSection, displaySection, lanSection);
   }
+
+  onThemeChange(() => { if (!pop.hidden) render(); });
 
   registerPopover(pop, button, refreshStatus);
   refreshStatus();

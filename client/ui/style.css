@@ -13,6 +13,60 @@
   font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
   color-scheme: dark;
 }
+/* High-Contrast Stage Theme (pitch-black + vivid borders & glow for dark stages) */
+html[data-theme="contrast"] {
+  --bg: #000000;
+  --panel: #0b0d10;
+  --panel-2: #151920;
+  --line: #495261;
+  --text: #ffffff;
+  --muted: #b8c0cc;
+  --accent: #00f5a0;
+  --accent-dim: #0c5e41;
+  --warn: #ffd046;
+  --off: #7a8391;
+  color-scheme: dark;
+}
+/* Sunlight / Outdoor Daylight Theme */
+html[data-theme="sunlight"] {
+  --bg: #eef2f6;
+  --panel: #ffffff;
+  --panel-2: #e6ebf1;
+  --line: #bac4d0;
+  --text: #0f1720;
+  --muted: #4b5868;
+  --accent: #0c8a56;
+  --accent-dim: #c7f0dc;
+  --warn: #b46900;
+  --off: #7d8998;
+  color-scheme: light;
+}
+html[data-theme="sunlight"] .chain-lines path { stroke: #7d8a99; }
+html[data-theme="sunlight"] .chain-lines path.unused { stroke: #b4beca; }
+html[data-theme="sunlight"] .chain-lines .junction { stroke: #5a6675; }
+html[data-theme="sunlight"] .node.io { border-color: #9aa6b5; }
+html[data-theme="sunlight"] .knob .cap { stroke: #9aa6b5; }
+html[data-theme="sunlight"] .routing-icon rect { fill: #2c3540; }
+html[data-theme="sunlight"] .routing-icon rect.vox { fill: #0c8a7a; }
+html[data-theme="sunlight"] .browser .item:hover:not(:disabled),
+html[data-theme="sunlight"] .file-row:hover,
+html[data-theme="sunlight"] .undo-group button:hover:not(:disabled) { background: #d8e1eb; }
+html[data-theme="sunlight"] .popover,
+html[data-theme="sunlight"] .preset-menu,
+html[data-theme="sunlight"] .routing-menu { box-shadow: 0 12px 30px rgba(15, 23, 32, .18); }
+html[data-theme="sunlight"] .toast { background: #fdecea; color: #7a1b16; border-color: #d9463e; }
+html[data-theme="sunlight"] .toast.ok { background: #dff7eb; color: #0b5a38; border-color: #0c8a56; }
+html[data-theme="sunlight"] .api-ok-banner { color: #0b5a38; background: #dff7eb; border-color: #0c8a56; }
+html[data-theme="sunlight"] .pop-err { color: #8c1d18; background: #fdecea; border-color: #e06a64; }
+html[data-theme="sunlight"] .pill.err,
+html[data-theme="sunlight"] .api-diff-line.rem { color: #a81c17; }
+html[data-theme="sunlight"] .perform-link,
+html[data-theme="sunlight"] .popover button.primary,
+html[data-theme="sunlight"] .sync-go-btn,
+html[data-theme="sunlight"] .ctrl-midi-bar button.primary { color: #093d26; }
+html[data-theme="contrast"] .fs.lit { border-width: 3px; }
+html[data-theme="sunlight"] .fs { box-shadow: 0 2px 6px rgba(15, 23, 32, .08); }
+html[data-theme="sunlight"] .fs.lit { background: color-mix(in srgb, var(--c) 18%, #ffffff); box-shadow: 0 4px 16px color-mix(in srgb, var(--c) 32%, transparent); }
 * { box-sizing: border-box; }
 body {
   margin: 0; background: var(--bg); color: var(--text);

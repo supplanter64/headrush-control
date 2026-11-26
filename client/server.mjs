@@ -885,6 +885,193 @@ async function compareUnitResourcesView(hostA, hostB) {
   return { unitA: summary(resA), unitB: summary(resB), roots: RESOURCE_ROOTS, onlyA, onlyB, both };
 }
 
+async function readUnitSetlists(rawHost) {
+  const host = sanitizeHost(rawHost);
+  if (!host) throw Object.assign(new Error('unit host required'), { status: 400 });
+  const c = new HeadRush({ host });
+  await c.resolveHost();
+  const [r, s] = await Promise.all([c.get(RIGS), c.get(SETLISTS)]);
+  const allIds = r.AllRigIds ?? r.RigIds ?? [];
+  const allNames = r.AllRigNames ?? r.RigNames ?? [];
+  const nameById = new Map(allIds.map((id, i) => [id, allNames[i] ?? id]));
+  const ids = s.SetlistIds ?? [];
+  const names = s.SetlistNames ?? [];
+  const counts = s.SetlistCounts ?? [];
+  const setlists = await Promise.all(ids.map(async (id, i) => {
+    const raw = await c.call(SETLISTS, 'getSetlist', [id]).catch(() => null);
+    let parsed = null;
+    try { parsed = raw ? JSON.parse(raw) : null; } catch {}
+    const rigIds = parsed?.rigs ?? [];
+    const rigs = rigIds.map((rid, j) => ({
+      id: rid,
+      name: nameById.get(rid) ?? parsed?.rig_names?.[j] ?? rid,
+    }));
+    const slName = names[i] ?? parsed?.name ?? id;
+    return {
+      id,
+      name: slName,
+      count: rigs.length || counts[i] || 0,
+      readonly: !!parsed?.readonly || slName === 'HeadRush Cloud',
+      rigs,
+    };
+  }));
+  return {
+    host,
+    resolvedHost: c.host,
+    product: r.product ?? null,
+    modelName: PRODUCT_NAMES[r.product] ?? r.product ?? host,
+    shortName: PRODUCT_SHORT_NAMES[r.product] ?? host.replace(/\.local$/, ''),
+    hasVocals: !!r.hasVocals,
+    hasSongView: !!r.hasSongView,
+    rigNamesLower: new Set(allNames.map((n) => String(n).trim().toLowerCase())),
+    setlistCount: setlists.length,
+    setlists,
+  };
+}
+
+async function compareUnitSetlistsView(hostA, hostB) {
+  let a = hostA ? sanitizeHost(hostA) : '';
+  let b = hostB ? sanitizeHost(hostB) : '';
+  if (!a || !b) {
+    const units = discoveredUnits.length >= 2 ? discoveredUnits : await refreshDiscoveredUnits();
+    if (units.length < 2) {
+      throw Object.assign(new Error('At least two HeadRush units must be online on your Wi-Fi to compare setlists'), { status: 400 });
+    }
+    a = a || (units[0].hostName || units[0].host);
+    b = b || (units[1].hostName || units[1].host);
+  }
+  if (a === b) throw Object.assign(new Error('Choose two different HeadRush units to compare'), { status: 400 });
+  const [slA, slB] = await Promise.all([readUnitSetlists(a), readUnitSetlists(b)]);
+  const annotate = (list, otherNames) => list.map((sl) => {
+    const missing = sl.rigs.filter((r) => !otherNames.has(r.name.trim().toLowerCase()));
+    return { ...sl, missingOnOtherCount: missing.length, missingRigNames: missing.map((r) => r.name) };
+  });
+  const summary = ({ setlists: _s, rigNamesLower: _r, ...rest }) => rest;
+  return {
+    unitA: summary(slA),
+    unitB: summary(slB),
+    setlistsA: annotate(slA.setlists, slB.rigNamesLower),
+    setlistsB: annotate(slB.setlists, slA.rigNamesLower),
+  };
+}
+
+async function syncSetlistBetweenUnits({ sourceHost, targetHost, setlistId, copyMissingRigs = true }) {
+  const srcHost = sanitizeHost(sourceHost);
+  const dstHost = sanitizeHost(targetHost);
+  if (!srcHost || !dstHost || !setlistId) {
+    throw Object.assign(new Error('sourceHost, targetHost, and setlistId required'), { status: 400 });
+  }
+  if (srcHost === dstHost) throw Object.assign(new Error('source and target units must be different'), { status: 400 });
+
+  const src = new HeadRush({ host: srcHost });
+  const dst = new HeadRush({ host: dstHost });
+  await Promise.all([src.resolveHost(), dst.resolveHost()]);
+
+  const [srcRigs, srcSl, dstRigs, dstSl, rawSl] = await Promise.all([
+    src.get(RIGS),
+    src.get(SETLISTS),
+    dst.get(RIGS),
+    dst.get(SETLISTS),
+    src.call(SETLISTS, 'getSetlist', [setlistId]),
+  ]);
+  if (!rawSl) throw Object.assign(new Error('source setlist not found'), { status: 404 });
+  const parsed = JSON.parse(rawSl);
+  const srcSlIdx = (srcSl.SetlistIds ?? []).indexOf(setlistId);
+  const slName = (srcSlIdx >= 0 ? srcSl.SetlistNames[srcSlIdx] : parsed.name) || 'Synced Setlist';
+  const srcNameById = new Map((srcRigs.AllRigIds ?? []).map((id, i) => [id, (srcRigs.AllRigNames ?? [])[i]]));
+  const orderedRigs = (parsed.rigs ?? []).map((rid, i) => ({
+    id: rid,
+    name: srcNameById.get(rid) ?? parsed.rig_names?.[i] ?? rid,
+  }));
+
+  const dstIdByLower = new Map((dstRigs.AllRigNames ?? []).map((n, i) => [String(n).trim().toLowerCase(), (dstRigs.AllRigIds ?? [])[i]]));
+  const missingIds = [];
+  const seenMissing = new Set();
+  for (const r of orderedRigs) {
+    const key = r.name.trim().toLowerCase();
+    if (!dstIdByLower.has(key) && !seenMissing.has(r.id)) {
+      seenMissing.add(r.id);
+      missingIds.push(r.id);
+    }
+  }
+
+  let syncResult = { copied: [], failed: [] };
+  if (copyMissingRigs && missingIds.length) {
+    syncResult = await syncRigsBetweenUnits({
+      sourceHost: srcHost,
+      targetHost: dstHost,
+      rigIds: missingIds.slice(0, 20),
+      saveOnTarget: true,
+    });
+  }
+
+  // Re-read destination rigs so newly saved rigs have their real destination IDs.
+  const dstRigsNow = await dst.get(RIGS);
+  const dstIdNowByLower = new Map((dstRigsNow.AllRigNames ?? []).map((n, i) => [String(n).trim().toLowerCase(), (dstRigsNow.AllRigIds ?? [])[i]]));
+  const dstNameById = new Map((dstRigsNow.AllRigIds ?? []).map((id, i) => [id, (dstRigsNow.AllRigNames ?? [])[i]]));
+  const copiedSavedByOrigId = new Map((syncResult.copied ?? []).map((c) => [c.id, c.savedName || c.name]));
+
+  const targetRigIds = [];
+  let reusedRigs = 0;
+  for (const r of orderedRigs) {
+    const copiedName = copiedSavedByOrigId.get(r.id);
+    const lookupKey = (copiedName || r.name).trim().toLowerCase();
+    const targetId = dstIdNowByLower.get(lookupKey);
+    if (targetId) {
+      targetRigIds.push(targetId);
+      if (!copiedName) reusedRigs++;
+    }
+  }
+
+  const existingSetlistNames = new Set((dstSl.SetlistNames ?? []).map((n) => String(n).trim().toLowerCase()));
+  const baseName = cleanName(slName) || 'Synced Setlist';
+  let savedSetlistName = baseName;
+  let suffix = 2;
+  while (existingSetlistNames.has(savedSetlistName.toLowerCase())) {
+    savedSetlistName = `${baseName} (${suffix++})`;
+  }
+
+  const payload = dstRigsNow.hasSongView
+    ? {
+      id: '',
+      name: savedSetlistName,
+      data: targetRigIds.map((rid, i) => ({
+        song_id: `s${i}`,
+        song_name: dstNameById.get(rid) ?? '',
+        rig_id: rid,
+        rig_name: dstNameById.get(rid) ?? '',
+        empty_song: false,
+      })),
+    }
+    : { id: '', name: savedSetlistName, data: targetRigIds.map((rid, order) => ({ id: rid, order })) };
+
+  const newSlId = await dst.call(SETLISTS, 'saveSetlist', [JSON.stringify(payload), savedSetlistName]);
+  if (!newSlId) throw new Error(`destination unit refused to save setlist "${savedSetlistName}"`);
+
+  const missingResources = [];
+  const seenRes = new Set();
+  for (const c of syncResult.copied ?? []) {
+    for (const m of c.missingResources ?? []) {
+      if (!seenRes.has(m.filePath)) { seenRes.add(m.filePath); missingResources.push(m); }
+    }
+  }
+
+  return {
+    ok: (syncResult.failed?.length ?? 0) === 0,
+    sourceModel: PRODUCT_NAMES[srcRigs.product] ?? srcRigs.product ?? srcHost,
+    targetModel: PRODUCT_NAMES[dstRigs.product] ?? dstRigs.product ?? dstHost,
+    setlistName: slName,
+    savedSetlistName,
+    newSetlistId: newSlId,
+    totalRigs: targetRigIds.length,
+    reusedRigs,
+    copiedRigs: syncResult.copied?.length ?? 0,
+    copied: syncResult.copied ?? [],
+    failed: syncResult.failed ?? [],
+    missingResources,
+  };
+}
+
 async function fullUnitBackup() {
   const [rigs, slOver, eq, drums, loadedRig] = await Promise.all([
     hr.rigs(),
@@ -1941,8 +2128,14 @@ http.createServer(async (req, res) => {
     if (url.pathname === '/api/units/resources') {
       return json(res, 200, await compareUnitResourcesView(url.searchParams.get('a'), url.searchParams.get('b')));
     }
+    if (url.pathname === '/api/units/setlists') {
+      return json(res, 200, await compareUnitSetlistsView(url.searchParams.get('a'), url.searchParams.get('b')));
+    }
     if (url.pathname === '/api/units/sync' && req.method === 'POST') {
       return json(res, 200, await syncRigsBetweenUnits(await readBody(req)));
+    }
+    if (url.pathname === '/api/units/sync-setlist' && req.method === 'POST') {
+      return json(res, 200, await syncSetlistBetweenUnits(await readBody(req)));
     }
     if (url.pathname === '/api/status') return json(res, 200, await statusView());
     if (url.pathname === '/api/schema/diff') return json(res, 200, await schemaDiffView());

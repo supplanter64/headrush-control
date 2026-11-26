@@ -168,6 +168,7 @@ function createMockCoreUnit() {
         else if (method === 'operationList') ret = ['On'];
         else if (method === 'operationEnableList') ret = [true];
         else if (method === 'paramList') ret = [];
+        else if (method === 'getSetlist') ret = JSON.stringify({ id: args[0], name: 'USER', rigs: ['rig-1'], rig_names: ['Mock Rig'] });
         return res.end(JSON.stringify({ methodReturnValue: ret }));
       }
       res.statusCode = 404;
@@ -449,6 +450,7 @@ describe('Bridge server API & validation paths', () => {
 
   it('compares rig inventories between two units and batch-syncs missing rigs safely', async () => {
     const savedNames = [];
+    const savedSetlists = [];
     const destSlots = Array(14).fill(0);
     const destServer = http.createServer((req, res) => {
       let body = '';
@@ -462,10 +464,15 @@ describe('Bridge server API & validation paths', () => {
         if (req.url === '/api/v1/object-properties/Evil/API/Rigs') {
           if (req.method === 'PUT') return res.end('{"ok":true}');
           return res.end(JSON.stringify({
-            product: 'HG12', hasVocals: false, loadedID: 'fp-1', loadedName: 'Flex Only', loadedColor: 1,
+            product: 'HG12', hasVocals: false, hasSongView: false, loadedID: 'fp-1', loadedName: 'Flex Only', loadedColor: 1,
             AllRigIds: ['fp-1', ...savedNames.map((n, i) => `saved-${i}`)],
             AllRigNames: ['Flex Only', ...savedNames],
             AllRigColors: [3, ...savedNames.map(() => 2)],
+          }));
+        }
+        if (req.url === '/api/v1/object-properties/Evil/API/Setlists') {
+          return res.end(JSON.stringify({
+            SetlistIds: ['dsl-1'], SetlistNames: ['Flex Set'], SetlistCounts: [1], loadedID: 'dsl-1', loadedName: 'Flex Set',
           }));
         }
         if (req.url === '/api/v1/object-properties/Evil/API/Blocks') return res.end(JSON.stringify({ ModuleTypes: ['Empty Slot', 'Anxiety OD'] }));
@@ -484,6 +491,14 @@ describe('Bridge server API & validation paths', () => {
         if (req.url === '/api/v1/object-method/Evil/API/Rigs/saveRigAs') {
           savedNames.push(JSON.parse(body).arguments[0]);
           return res.end(JSON.stringify({ methodReturnValue: true }));
+        }
+        if (req.url === '/api/v1/object-method/Evil/API/Setlists/getSetlist') {
+          return res.end(JSON.stringify({ methodReturnValue: JSON.stringify({ id: 'dsl-1', name: 'Flex Set', rigs: ['fp-1'], rig_names: ['Flex Only'] }) }));
+        }
+        if (req.url === '/api/v1/object-method/Evil/API/Setlists/saveSetlist') {
+          const [payloadStr, name] = JSON.parse(body).arguments;
+          savedSetlists.push({ name, payload: JSON.parse(payloadStr) });
+          return res.end(JSON.stringify({ methodReturnValue: `new-sl-${savedSetlists.length}` }));
         }
         if (req.url === '/api/v1/object-method/Evil/API/FileAccess/ls') {
           const [dir, ft] = JSON.parse(body).arguments;
@@ -523,17 +538,27 @@ describe('Bridge server API & validation paths', () => {
       assert.equal(impMiss.json.missingResources.length, 1);
       assert.equal(impMiss.json.missingResources[0].filePath, 'Neural Amp Modeler/User/MissingAmp.nam');
 
-      const synced = await api('/api/units/sync', {
+      // Compare setlists before sync: Core's USER setlist has 1 rig missing on Flex Prime
+      const slCmp = await api(`/api/units/setlists?a=127.0.0.1:${srcPort}&b=127.0.0.1:${destPort}`);
+      assert.equal(slCmp.status, 200);
+      assert.equal(slCmp.json.setlistsA[0].name, 'USER');
+      assert.equal(slCmp.json.setlistsA[0].missingOnOtherCount, 1);
+
+      // Sync the setlist from Core -> Flex Prime (auto-copies missing Mock Rig + saves setlist!)
+      const slSync = await api('/api/units/sync-setlist', {
         sourceHost: `127.0.0.1:${srcPort}`,
         targetHost: `127.0.0.1:${destPort}`,
-        rigIds: ['rig-1'],
-        saveOnTarget: true,
+        setlistId: 'sl-1',
+        copyMissingRigs: true,
       });
-      assert.equal(synced.status, 200);
-      assert.equal(synced.json.ok, true);
-      assert.equal(synced.json.copied.length, 1);
-      assert.equal(synced.json.copied[0].savedName, 'Mock Rig');
+      assert.equal(slSync.status, 200);
+      assert.equal(slSync.json.ok, true);
+      assert.equal(slSync.json.savedSetlistName, 'USER');
+      assert.equal(slSync.json.copiedRigs, 1);
+      assert.equal(slSync.json.totalRigs, 1);
       assert.deepEqual(savedNames, ['Mock Rig']);
+      assert.equal(savedSetlists.length, 1);
+      assert.equal(savedSetlists[0].payload.data[0].id, 'saved-0');
 
       // Resource diff compares NAM/IR/Clones/Reverbs recursively across both units
       const rdiff = await api(`/api/units/resources?a=127.0.0.1:${srcPort}&b=127.0.0.1:${destPort}`);

@@ -1,6 +1,6 @@
 // HeadRush Control: browser side. Talks only to the local bridge (server.mjs).
 import { renderChain as renderChainDiagram, routingIcon, ROUTINGS, catInfo, catIcon, escapeHtml } from './chain.js';
-import { initConnectionPanel, initTempoPanel, initDrumsPanel, initGlobalEqPanel, initMicPanel } from './tools.js';
+import { initConnectionPanel, initTempoPanel, initDrumsPanel, initGlobalEqPanel, initMicPanel, cycleTheme, onThemeChange } from './tools.js';
 import { createAssignController } from './assign.js';
 import { createSetlistManager } from './setlists.js';
 import { createSettingsController } from './settings.js';
@@ -287,6 +287,16 @@ $('#ctrlMode')?.addEventListener('click', (e) => {
   if (btn) setControlMode(btn.dataset.mode);
 });
 setControlMode(localStorage.getItem('ctrlMode') || 'auto');
+
+const THEME_BTN_LABELS = { dark: '◐ Dark', contrast: '◑ Contrast', sunlight: '☀ Sunlight' };
+onThemeChange((t) => {
+  const b = $('#themeBtn');
+  if (b) b.textContent = THEME_BTN_LABELS[t] ?? '◐ Dark';
+});
+$('#themeBtn')?.addEventListener('click', () => {
+  const next = cycleTheme();
+  toast2(`Theme: ${THEME_BTN_LABELS[next]?.slice(2) ?? next}`);
+});
 
 function syncChainScrollHints() {
   const sc = $('#chainScroll'), wrap = $('#chainScrollWrap'), hint = $('#chainHint');
