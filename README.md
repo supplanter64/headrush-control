@@ -10,7 +10,8 @@ Zero-dependency Node.js (22+) client, local LAN bridge, CLI, and custom web UI f
 ## Quick Start
 
 ```sh
-node client/server.mjs
+npm start
+# or directly: node client/server.mjs
 ```
 
 On startup, the bridge:
@@ -102,12 +103,13 @@ To run the bridge automatically at login and keep it alive in the background:
 
 The full HeadRush HTTP/WebSocket API reference — comparing **Flex Prime (`HG12`)** and **Core (`HV01`)** — is saved in **[docs/HEADRUSH_API.md](docs/HEADRUSH_API.md)** alongside machine-readable JSON schemas (`docs/api-flexprime.json`, `docs/api-core.json`).
 
-After a HeadRush firmware update, check for API changes against your saved baseline:
+After a HeadRush firmware update, check for API changes against the matching saved baseline (auto-selected from the live unit's model):
 
 ```sh
-node scripts/api-snapshot.mjs diff docs/api-core.json --live       # compare live unit vs baseline
-node scripts/api-snapshot.mjs capture                              # refresh docs/api-<model>.json
-node scripts/api-snapshot.mjs docs                                 # regenerate docs/HEADRUSH_API.md
+npm run api:diff          # compare live unit vs its saved baseline (add :strict for non-zero exit on drift)
+npm run api:capture       # refresh docs/api-<model>.json from the live unit
+npm run api:docs          # regenerate docs/HEADRUSH_API.md from docs/api-*.json
+npm run api:update        # capture live unit + regenerate docs/HEADRUSH_API.md
 ```
 
 ## Automated Tests
@@ -115,7 +117,7 @@ node scripts/api-snapshot.mjs docs                                 # regenerate 
 Runs offline with zero external dependencies using Node's built-in test runner:
 
 ```sh
-node --test client/test/*.test.mjs
+npm test
 ```
 
 ## Architecture & Safety Notes

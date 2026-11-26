@@ -1,0 +1,25 @@
+{
+  "name": "headrush-control",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Zero-dependency Node.js client, local LAN bridge, CLI, and web UI for HeadRush Flex Prime, Core, and Prime processors",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "start": "node client/server.mjs",
+    "test": "node --test client/test/*.test.mjs",
+    "hr": "node client/hr.mjs",
+    "api:capture": "node scripts/api-snapshot.mjs capture",
+    "api:diff": "node scripts/api-snapshot.mjs diff --live",
+    "api:diff:strict": "node scripts/api-snapshot.mjs diff --live --strict",
+    "api:docs": "node scripts/api-snapshot.mjs docs",
+    "api:update": "node scripts/api-snapshot.mjs capture && node scripts/api-snapshot.mjs docs",
+    "service:install": "./scripts/install-launchagent.sh install",
+    "service:status": "./scripts/install-launchagent.sh status",
+    "service:restart": "./scripts/install-launchagent.sh restart",
+    "service:logs": "./scripts/install-launchagent.sh logs",
+    "service:uninstall": "./scripts/install-launchagent.sh uninstall"
+  }
+}

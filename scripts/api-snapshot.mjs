@@ -419,6 +419,7 @@ async function main() {
 
   if (cmd === 'capture') {
     const fromIdx = args.indexOf('--from');
+    const outIdx = args.indexOf('--out');
     let subtree;
     if (fromIdx !== -1) {
       subtree = JSON.parse(fs.readFileSync(args[fromIdx + 1], 'utf8'));
@@ -429,9 +430,9 @@ async function main() {
       subtree = await hr.subtree();
     }
     const schema = extractSchema(subtree);
-    const positional = args.slice(1).filter((a, i, arr) => !a.startsWith('--') && arr[i - 1] !== '--from');
+    const positional = args.slice(1).filter((a, i, arr) => !a.startsWith('--') && arr[i - 1] !== '--from' && arr[i - 1] !== '--out');
     const slug = PRODUCT_SLUGS[schema.unit.product] ?? schema.unit.product.toLowerCase();
-    const outFile = positional[0] ?? path.join(DOCS_DIR, `api-${slug}.json`);
+    const outFile = (outIdx !== -1 ? args[outIdx + 1] : null) ?? positional[0] ?? path.join(DOCS_DIR, `api-${slug}.json`);
     fs.mkdirSync(path.dirname(outFile), { recursive: true });
     fs.writeFileSync(outFile, JSON.stringify(schema, null, 2) + '\n');
     console.log(`Wrote ${outFile} (${schema.unit.modelName}, ${Object.keys(schema.objects).length} objects, ${schema.unit.modelCount} models)`);
@@ -439,22 +440,33 @@ async function main() {
   }
 
   if (cmd === 'diff') {
-    const oldPath = args[1];
-    const target = args[2];
-    if (!oldPath) { console.error('usage: node scripts/api-snapshot.mjs diff <old.json> [<new.json> | --live]'); process.exit(2); }
-    const oldSchema = JSON.parse(fs.readFileSync(oldPath, 'utf8'));
+    const positional = args.slice(1).filter((a) => !a.startsWith('--'));
+    const liveFlag = args.includes('--live');
+    let oldPath = positional[0];
+    let target = positional[1];
     let newSchema, newLabel;
-    if (!target || target === '--live') {
+
+    if (!oldPath || liveFlag || !target) {
       const hr = new HeadRush();
       await hr.resolveHost();
       newLabel = `live:${hr.hostName || hr.host}`;
       newSchema = extractSchema(await hr.subtree());
+      if (!oldPath) {
+        const slug = PRODUCT_SLUGS[newSchema.unit.product] ?? newSchema.unit.product.toLowerCase();
+        oldPath = path.join(DOCS_DIR, `api-${slug}.json`);
+        if (!fs.existsSync(oldPath)) {
+          console.error(`No baseline schema found at ${oldPath} for ${newSchema.unit.modelName}. Run "npm run api:capture" first.`);
+          process.exit(2);
+        }
+      }
     } else {
       newLabel = target;
       newSchema = JSON.parse(fs.readFileSync(target, 'utf8'));
     }
+
+    const oldSchema = JSON.parse(fs.readFileSync(oldPath, 'utf8'));
     const d = diffSchemas(oldSchema, newSchema);
-    printDiff(d, oldPath, newLabel);
+    printDiff(d, path.relative(process.cwd(), oldPath) || oldPath, newLabel);
     process.exit(args.includes('--strict') && d.hasChanges ? 1 : 0);
   }
 
@@ -473,7 +485,7 @@ async function main() {
     process.exit(0);
   }
 
-  console.log('usage:\n  node scripts/api-snapshot.mjs capture [out.json] [--from subtree.json]\n  node scripts/api-snapshot.mjs diff <old.json> [<new.json> | --live]\n  node scripts/api-snapshot.mjs docs [schema1.json ...] [--out docs/HEADRUSH_API.md]');
+  console.log('usage:\n  node scripts/api-snapshot.mjs capture [out.json] [--out file] [--from subtree.json]\n  node scripts/api-snapshot.mjs diff [old.json] [new.json | --live] [--strict]\n  node scripts/api-snapshot.mjs docs [schema1.json ...] [--out docs/HEADRUSH_API.md]');
   process.exit(cmd ? 2 : 0);
 }
 
