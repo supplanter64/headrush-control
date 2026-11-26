@@ -326,4 +326,75 @@ describe('Bridge server API & validation paths', () => {
     assert.equal(status.status, 200);
     assert.ok(Array.isArray(status.json.units));
   });
+
+  it('transfers a rig cleanly from Core to a second mock Flex Prime unit, handling vocal routing fallback', async () => {
+    // Create a second mock unit simulating a non-vocal Flex Prime (HG12) missing Neural Amp Modeler.
+    const destState = { routing: 0, slots: Array(14).fill(0), tempo: 0.5, deserialized: [] };
+    const destServer = http.createServer((req, res) => {
+      let body = '';
+      req.on('data', (c) => (body += c));
+      req.on('end', () => {
+        res.setHeader('Content-Type', 'application/json');
+        if (req.url === '/api/v1/object-meta/Evil/Engine/Patch/Chain') {
+          return res.end(JSON.stringify({ properties: { Routing: { type: 'integer', minimum: 0, maximum: 4 } } }));
+        }
+        if (req.url === '/api/v1/object-meta/Evil/Engine/Tempo') {
+          return res.end(JSON.stringify({ properties: { Tempo: { type: 'number', minimum: 30, maximum: 240 } } }));
+        }
+        if (req.url === '/api/v1/object-meta/Evil/API/Rigs') {
+          return res.end(JSON.stringify({ properties: { loadedColor: { type: 'integer', minimum: 1, maximum: 13 } } }));
+        }
+        if (req.url === '/api/v1/object-meta/Evil/Engine/Patch/Anxiety_OD') {
+          return res.end(JSON.stringify({ properties: { On: { type: 'boolean' } } }));
+        }
+        if (req.url === '/api/v1/object-properties/Evil/API/Rigs') {
+          if (req.method === 'PUT') return res.end('{"ok":true}');
+          return res.end(JSON.stringify({ product: 'HG12', hasVocals: false, loadedColor: 1 }));
+        }
+        if (req.url === '/api/v1/object-properties/Evil/API/Blocks') {
+          return res.end(JSON.stringify({ ModuleTypes: ['Empty Slot', 'Anxiety OD'] }));
+        }
+        if (req.url === '/api/v1/object-properties/Evil/Engine/Patch/Chain') {
+          if (req.method === 'PUT') { destState.routing = JSON.parse(body).Routing; return res.end('{"ok":true}'); }
+          return res.end(JSON.stringify({ Routing: destState.routing, ...Object.fromEntries(destState.slots.map((v, i) => [`ModuleType${i + 1}`, v])) }));
+        }
+        if (req.url === '/api/v1/object-properties/Evil/Engine/Tempo') {
+          if (req.method === 'PUT') { destState.tempo = JSON.parse(body).Tempo; return res.end('{"ok":true}'); }
+          return res.end(JSON.stringify({ Tempo: destState.tempo }));
+        }
+        if (req.url === '/api/v1/object-properties/Evil/Engine/Patch/Anxiety_OD') {
+          return res.end('{"ok":true}');
+        }
+        if (req.url === '/api/v1/object-method/Evil/Engine/Patch/Chain/setModuleTypeInternal') {
+          const [slot, idx] = JSON.parse(body).arguments;
+          destState.slots[slot] = idx;
+          return res.end(JSON.stringify({ methodReturnValue: true }));
+        }
+        if (req.url === '/api/v1/object-method/Evil/API/Blocks/deserializeBlock') {
+          destState.deserialized.push(JSON.parse(body).arguments[0]);
+          return res.end(JSON.stringify({ methodReturnValue: true }));
+        }
+        res.statusCode = 404;
+        res.end('{}');
+      });
+    });
+    await new Promise((r) => destServer.listen(0, '127.0.0.1', r));
+    const destPort = destServer.address().port;
+    try {
+      // Simulate Core using Vocal routing 6 before transferring to Flex Prime (non-vocal).
+      mock.objects['/Evil/Engine/Patch/Chain'].value.Routing = 6;
+      const res = await api('/api/rig/transfer', { targetHost: `127.0.0.1:${destPort}`, switchToTarget: false });
+      assert.equal(res.status, 200);
+      assert.equal(res.json.targetModel, 'HeadRush Flex Prime');
+      assert.equal(res.json.blocks, 1);
+      assert.deepEqual(res.json.skipped, ['Neural Amp Modeler']);
+      assert.equal(res.json.warnings.length, 1);
+      assert.equal(destState.routing, 0);
+      assert.equal(destState.slots[0], 1);
+      assert.ok(destState.deserialized.includes('Anxiety OD'));
+    } finally {
+      mock.objects['/Evil/Engine/Patch/Chain'].value.Routing = 0;
+      await new Promise((r) => destServer.close(r));
+    }
+  });
 });

@@ -386,52 +386,101 @@ async function exportRigSnapshot() {
   };
 }
 
-async function importRigSnapshot(snap) {
+async function importRigSnapshot(snap, { client = hr, allowSkipUnsupported = false } = {}) {
   if (!snap || snap.format !== 'headrush-rig-snapshot/v1' || !Array.isArray(snap.chain)) {
     throw Object.assign(new Error('invalid rig snapshot file (expected headrush-rig-snapshot/v1)'), { status: 400 });
   }
-  const cat = await modelCatalog();
+  const types = client === hr
+    ? (await modelCatalog()).types
+    : ((await client.get(BLOCKS)).ModuleTypes ?? []);
+  const skipped = [];
+  const warnings = [];
   const desired = Array.from({ length: 14 }, (_, i) => {
     const entry = snap.chain.find((s) => s.slot === i + 1);
     if (!entry?.name) return { slot: i, idx: 0, name: null, on: false };
-    const idx = cat.types.indexOf(entry.name);
-    if (idx < 1) throw Object.assign(new Error(`unsupported block model on this unit: ${entry.name}`), { status: 400 });
+    const idx = types.indexOf(entry.name);
+    if (idx < 1) {
+      if (allowSkipUnsupported) {
+        skipped.push(entry.name);
+        return { slot: i, idx: 0, name: null, on: false };
+      }
+      throw Object.assign(new Error(`unsupported block model on this unit: ${entry.name}`), { status: 400 });
+    }
     return { slot: i, idx, name: entry.name, on: entry.on !== false };
   });
 
-  if (Number.isInteger(snap.rig?.routing)) {
-    await hr.setParams(CHAIN, { Routing: snap.rig.routing });
+  let routing = snap.rig?.routing;
+  if (Number.isInteger(routing)) {
+    if (allowSkipUnsupported && routing >= 5) {
+      const destRigs = await client.get(RIGS).catch(() => ({}));
+      if (!destRigs.hasVocals) {
+        warnings.push(`Routing ${routing} requires vocals; fell back to Straight Path (0)`);
+        routing = 0;
+      }
+    }
+    await client.setParams(CHAIN, { Routing: routing });
   }
   // Clear all slots first so no block name exists in two slots at once.
-  const curChain = await hr.get(CHAIN);
+  const curChain = await client.get(CHAIN);
   for (let i = 0; i < 14; i++) {
-    if ((curChain[`ModuleType${i + 1}`] ?? 0) !== 0) await hr.call(CHAIN, 'setModuleTypeInternal', [i, 0]);
+    if ((curChain[`ModuleType${i + 1}`] ?? 0) !== 0) await client.call(CHAIN, 'setModuleTypeInternal', [i, 0]);
   }
   for (const d of desired) {
-    if (d.idx > 0) await hr.call(CHAIN, 'setModuleTypeInternal', [d.slot, d.idx]);
+    if (d.idx > 0) await client.call(CHAIN, 'setModuleTypeInternal', [d.slot, d.idx]);
   }
   for (let tries = 0; tries < 20; tries++) {
-    const now = await hr.get(CHAIN);
+    const now = await client.get(CHAIN);
     if (desired.every((d) => (now[`ModuleType${d.slot + 1}`] ?? 0) === d.idx)) break;
     await new Promise((r) => setTimeout(r, 100));
   }
   const blocks = snap.blocks ?? {};
   for (const name of ['Input', 'Output', 'Mix', ...desired.filter((d) => d.name).map((d) => d.name)]) {
     if (typeof blocks[name] === 'string' && blocks[name]) {
-      await hr.call(BLOCKS, 'deserializeBlock', [name, 0, blocks[name]]).catch(() => {});
+      await client.call(BLOCKS, 'deserializeBlock', [name, 0, blocks[name]]).catch(() => {});
     }
   }
   for (const d of desired) {
-    if (d.name) await hr.setParams(HeadRush.blockPath(d.name), { On: d.on }).catch(() => {});
+    if (d.name) await client.setParams(HeadRush.blockPath(d.name), { On: d.on }).catch(() => {});
   }
   if (typeof snap.rig?.tempo === 'number' && snap.rig.tempo >= 30 && snap.rig.tempo <= 240) {
-    await hr.setParams('/Evil/Engine/Tempo', { Tempo: snap.rig.tempo }, { real: true }).catch(() => {});
+    await client.setParams('/Evil/Engine/Tempo', { Tempo: snap.rig.tempo }, { real: true }).catch(() => {});
   }
   if (Number.isInteger(snap.rig?.color) && snap.rig.color >= 1 && snap.rig.color <= 13) {
-    await hr.setParams(RIGS, { loadedColor: snap.rig.color }).catch(() => {});
+    await client.setParams(RIGS, { loadedColor: snap.rig.color }).catch(() => {});
   }
-  setEdited(true);
-  return { ok: true, name: snap.rig?.name ?? 'Imported rig', blocks: desired.filter((d) => d.name).length };
+  if (client === hr) setEdited(true);
+  return {
+    ok: true,
+    name: snap.rig?.name ?? 'Imported rig',
+    blocks: desired.filter((d) => d.name).length,
+    skipped,
+    warnings,
+  };
+}
+
+async function transferRigToUnit({ targetHost, switchToTarget = false }) {
+  const cleanTarget = sanitizeHost(targetHost);
+  if (!cleanTarget) throw Object.assign(new Error('targetHost required'), { status: 400 });
+  if (cleanTarget === hr.host || cleanTarget === hr.hostName) {
+    throw Object.assign(new Error('target unit is the same as the currently connected unit'), { status: 400 });
+  }
+  const snap = await exportRigSnapshot();
+  const dest = new HeadRush({ host: cleanTarget });
+  await dest.resolveHost();
+  const destRigs = await dest.get(RIGS);
+  const destModel = PRODUCT_NAMES[destRigs?.product] ?? destRigs?.product ?? cleanTarget;
+  const result = await importRigSnapshot(snap, { client: dest, allowSkipUnsupported: true });
+  if (switchToTarget) {
+    await hr.setTarget(cleanTarget).catch(() => {});
+    setEdited(true);
+  }
+  return {
+    ...result,
+    sourceUnit: snap.unit?.product ? (PRODUCT_NAMES[snap.unit.product] ?? snap.unit.product) : unitLabel(),
+    targetHost: cleanTarget,
+    targetModel: destModel,
+    switched: !!switchToTarget,
+  };
 }
 
 async function fullUnitBackup() {
@@ -640,7 +689,7 @@ function sanitizeHost(raw) {
   let s = String(raw ?? '').trim();
   if (!s) return '';
   s = s.replace(/^https?:\/\//i, '').replace(/\/.*$/, '').trim();
-  if (!/^[a-zA-Z0-9._-]+$/.test(s)) throw Object.assign(new Error('invalid hostname or IP address'), { status: 400 });
+  if (!/^[a-zA-Z0-9._-]+(?::\d{1,5})?$/.test(s)) throw Object.assign(new Error('invalid hostname or IP address'), { status: 400 });
   return s;
 }
 
@@ -1565,6 +1614,10 @@ http.createServer(async (req, res) => {
     if (url.pathname === '/api/rig/import' && req.method === 'POST') {
       const { snapshot } = await readBody(req);
       return json(res, 200, await importRigSnapshot(snapshot));
+    }
+    if (url.pathname === '/api/rig/transfer' && req.method === 'POST') {
+      const { targetHost, switchToTarget } = await readBody(req);
+      return json(res, 200, await transferRigToUnit({ targetHost, switchToTarget: !!switchToTarget }));
     }
     if (url.pathname === '/api/backup') {
       const data = await fullUnitBackup();
