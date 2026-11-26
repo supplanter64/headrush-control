@@ -21,6 +21,15 @@ Zero-dependency Node.js (22+) client, local LAN bridge, CLI, and custom web UI f
 
 </details>
 
+<details>
+<summary>Sunlight Stage Theme (Outdoor Daylight Mode)</summary>
+
+| Editor (Sunlight) | Performance Mode (Sunlight) |
+| --- | --- |
+| ![HeadRush Control Editor in Sunlight Theme](docs/screenshots/editor-sunlight.png) | ![HeadRush Control Performance Mode in Sunlight Theme](docs/screenshots/perform-sunlight.png) |
+
+</details>
+
 ## Requirements
 
 - **Node.js 22+** (uses built-in `fetch` and `WebSocket`, no `npm install` needed)
@@ -91,21 +100,32 @@ node client/hr.mjs watch [seconds]           # Stream live WebSocket notificatio
 client/
   hrclient.mjs     # HeadRush REST + WebSocket client with mDNS discovery & typed validation
   server.mjs       # Local HTTP/SSE bridge server (all browser traffic goes through here)
+  history.mjs      # Bounded 50-step coalescing Undo/Redo & A/B Compare engine
   hr.mjs           # Read-only CLI explorer
+  test/            # Zero-dependency Node.js offline unit & integration test suite
   ui/
     index.html     # Editor view
     perform.html   # Stage / tablet Performance view
-    app.js         # Editor logic, block controls, file browser, rig actions
-    chain.js       # 14-slot SVG signal chain & drag-and-drop
-    assign.js      # Footswitches, Scenes, and Expression Pedals editor
+    app.js         # Editor logic, block controls, file browser, undo/redo, rig actions
+    chain.js       # 14-slot SVG signal chain & touch-safe drag-and-drop
+    assign.js      # Footswitches, Scenes, Expression Pedals, Ext Amp & MIDI Out editor
     setlists.js    # 3-column Setlist Manager
-    tools.js       # Connection/LAN QR, Tap Tempo, Drum Machine, and Global EQ popovers
+    settings.js    # Global Settings (Audio I/O matrix, General, Pedal, MIDI, Storage)
+    sync.js        # Multi-unit Rig, Setlist & Resource (NAM/IR/Clones) Compare & Sync
+    tools.js       # Themes, Unit Switcher, LAN QR, API Check, Tempo, Drums, EQ & Mic
     perform.js     # Performance view logic
+    controls-modal.js # Keyboard, Bluetooth pedal & Web MIDI foot-controller bindings
     qr.js          # Zero-dependency ISO/IEC 18004 QR generator (SVG + terminal)
-    style.css      # Main dark theme styles
+    style.css      # Responsive Dark / High-Contrast / Sunlight theme styles
     perform.css    # Stage layout styles
-backup/
-  dump.mjs         # Crawls FileAccess & splits subtree.json into offline reference files
+scripts/
+  api-snapshot.mjs       # Privacy-safe JSON API schema snapshot, firmware diff & doc generator
+  headrush-bridge.sh     # macOS LaunchAgent wrapper
+  install-launchagent.sh # LaunchAgent installer/manager
+docs/
+  HEADRUSH_API.md        # Complete Flex Prime & Core HTTP/WebSocket API reference
+  api-core.json          # HeadRush Core (HV01) JSON API schema baseline
+  api-flexprime.json     # HeadRush Flex Prime (HG12) JSON API schema baseline
 ```
 
 ## Background Service (macOS LaunchAgent)
