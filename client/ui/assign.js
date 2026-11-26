@@ -26,14 +26,20 @@ const COLOURS = {
   Turquoise: '#33d1c4', Black: '#5b6068',
 };
 
-export function createAssignController({ container, presetCache, toast, onClose }) {
-  const st = { open: false, tab: 'fs', bank: 'all', pedal: 1, data: null, sceneTab: Array(12).fill(1) };
+export function createAssignController({ container, presetCache, modal, toast, onClose }) {
+  const st = { open: false, tab: 'fs', bank: 'all', pedal: 1, data: null, extAmp: null, midi: null, sceneTab: Array(12).fill(1) };
   let reloadTimer = null;
 
   async function load() {
-    const r = await fetch('/api/assign');
+    const [r, ea, md] = await Promise.all([
+      fetch('/api/assign'),
+      fetch('/api/extamp').then((x) => (x.ok ? x.json() : { available: false })).catch(() => ({ available: false })),
+      fetch('/api/midi').then((x) => (x.ok ? x.json() : null)).catch(() => null),
+    ]);
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? 'could not read hardware assignments');
     st.data = await r.json();
+    st.extAmp = ea;
+    st.midi = md;
     if (st.open) render();
   }
 
@@ -143,13 +149,15 @@ export function createAssignController({ container, presetCache, toast, onClose 
     const subText = [model, `${count} footswitches${st.data.banks === 2 ? ' (Bank A 1–5 · Bank B 6–10)' : ''}`, 'expression pedals']
       .filter(Boolean).join(' · ');
 
+    const midiTabLabel = st.extAmp?.available ? 'Ext Amp & MIDI' : 'MIDI Out';
     const head = el('div', { class: 'assign-head' },
       el('div', {},
         el('h2', {}, 'Hardware Assignments'),
         el('div', { class: 'sub' }, subText)),
       el('div', { class: 'seg' },
         el('button', { class: st.tab === 'fs' ? 'active' : '', onclick: () => { st.tab = 'fs'; render(); } }, `Footswitches (1–${count})`),
-        el('button', { class: st.tab === 'pedal' ? 'active' : '', onclick: () => { st.tab = 'pedal'; render(); } }, 'Expression Pedals')),
+        el('button', { class: st.tab === 'pedal' ? 'active' : '', onclick: () => { st.tab = 'pedal'; render(); } }, 'Expression Pedals'),
+        el('button', { class: st.tab === 'midi' ? 'active' : '', onclick: () => { st.tab = 'midi'; render(); } }, midiTabLabel)),
       st.tab === 'fs' && st.data.banks === 2
         ? el('div', { class: 'seg' },
             el('button', { class: st.bank === 'all' ? 'active' : '', onclick: () => { st.bank = 'all'; render(); } }, 'All (10)'),
@@ -159,8 +167,149 @@ export function createAssignController({ container, presetCache, toast, onClose 
       el('div', { class: 'spacer' }),
       el('button', { class: 'ghost', onclick: () => { close(); onClose?.(); } }, 'Close'));
 
-    const body = st.tab === 'fs' ? renderSwitches() : renderPedals();
+    const body = st.tab === 'fs' ? renderSwitches() : st.tab === 'pedal' ? renderPedals() : renderExtAmpMidi();
     container.replaceChildren(head, body);
+  }
+
+  async function saveExtAmp(body) {
+    try {
+      st.extAmp = await post('/api/extamp', body);
+      if (st.open) render();
+    } catch (e) { toast(e.message); }
+  }
+
+  async function saveMidi(body, okMsg) {
+    try {
+      st.midi = await post('/api/midi', body);
+      if (okMsg) toast(okMsg, true);
+      if (st.open) render();
+    } catch (e) { toast(e.message); }
+  }
+
+  function renderExtAmpMidi() {
+    const sections = [];
+
+    if (st.extAmp?.available) {
+      const { live, rigDefault, options } = st.extAmp;
+      const rigSel = el('select', { onchange: () => saveExtAmp({ rigDefault: +rigSel.value }) },
+        ...options.map((opt, i) => el('option', { value: String(i) }, opt)));
+      rigSel.value = String(rigDefault);
+
+      sections.push(el('div', { class: 'hw-card' },
+        el('div', { class: 'pop-head' },
+          el('strong', {}, 'External Amp Switching (TRS Relay)'),
+          el('span', { class: 'pill ok' }, 'Core / Prime')),
+        el('div', { class: 'extamp-row' },
+          el('div', { class: 'extamp-live' },
+            el('span', { class: 'label' }, 'Live relay state'),
+            el('div', { class: 'chip-row' },
+              el('button', { class: `chip ${live.tip ? 'active' : ''}`, onclick: () => saveExtAmp({ live: { ExtAmpTip: !live.tip } }) }, `Tip ${live.tip ? '●' : ''}`),
+              el('button', { class: `chip ${live.ring ? 'active' : ''}`, onclick: () => saveExtAmp({ live: { ExtAmpRing: !live.ring } }) }, `Ring ${live.ring ? '●' : ''}`),
+              el('button', { class: `chip ${live.both ? 'active' : ''}`, onclick: () => saveExtAmp({ live: { ExtAmpBoth: !live.both } }) }, `Both ${live.both ? '●' : ''}`))),
+          el('label', { class: 'extamp-def' },
+            el('span', { class: 'label' }, 'State on rig load'),
+            rigSel))));
+    }
+
+    const m = st.midi;
+    if (m) {
+      const rigMidiSel = el('select', { onchange: () => saveMidi({ rigMidiOut: rigMidiSel.value }, 'Updated rig-load MIDI message') },
+        el('option', { value: '--' }, 'None (--)'),
+        ...m.presets.map((p) => el('option', { value: p }, p)));
+      rigMidiSel.value = m.rigMidiOut || '--';
+
+      const chSel = el('select', { onchange: () => saveMidi({ settings: { Channel: +chSel.value } }) },
+        ...m.settings.channels.map((c, i) => el('option', { value: String(i) }, c)));
+      chSel.value = String(m.settings.channel);
+
+      const flagBtn = (label, key, val) => el('button', {
+        class: `chip ${val ? 'active' : ''}`,
+        onclick: () => saveMidi({ settings: { [key]: !val } }),
+      }, label);
+
+      sections.push(el('div', { class: 'hw-card' },
+        el('div', { class: 'pop-head' }, el('strong', {}, 'Rig-Load MIDI & Global MIDI Settings')),
+        el('div', { class: 'midi-top-grid' },
+          el('label', {}, el('span', { class: 'label' }, 'Send MIDI preset on rig load'), rigMidiSel),
+          el('label', {}, el('span', { class: 'label' }, 'Global MIDI channel'), chSel)),
+        el('div', { class: 'chip-row' },
+          flagBtn('MIDI Thru', 'MIDIThrough', m.settings.midiThrough),
+          flagBtn('Receive MIDI Clock', 'MBCIn', m.settings.receiveClock),
+          flagBtn('Send Program Change', 'SendProgramChange', m.settings.sendPC),
+          flagBtn('Receive Program Change', 'ReceiveProgramChange', m.settings.receivePC))));
+
+      const preSel = el('select', { onchange: () => preSel.value && saveMidi({ presetAction: 'load', preset: preSel.value }, `Loaded MIDI preset “${preSel.value}”`) },
+        el('option', { value: '' }, m.preset ? `Preset: ${m.preset}` : 'Load MIDI preset…'),
+        ...m.presets.map((p) => { const o = el('option', { value: p }, p); if (p === m.preset) o.selected = true; return o; }));
+
+      const createPreset = async () => {
+        if (!modal) return;
+        let saved;
+        const c = await modal('Save MIDI Out preset',
+          'Saves the 5 MIDI messages below as a reusable MIDI Out preset on the unit.',
+          [{ label: 'Cancel' }, {
+            label: 'Save preset', primary: true,
+            run: async (val) => { saved = val.trim(); st.midi = await post('/api/midi', { presetAction: 'create', preset: saved }); },
+          }],
+          { input: m.preset || '' });
+        if (c === 'Save preset') { toast(`Saved MIDI preset “${saved}”`, true); render(); }
+      };
+
+      const deletePreset = async () => {
+        if (!modal || !m.preset) return;
+        const target = m.preset;
+        const c = await modal(`Delete MIDI preset “${target}”?`,
+          'Permanently deletes this MIDI Out preset from the unit.',
+          [{ label: 'Cancel' }, {
+            label: 'Delete', danger: true,
+            run: async () => { st.midi = await post('/api/midi', { presetAction: 'delete', preset: target }); },
+          }]);
+        if (c === 'Delete') { toast(`Deleted MIDI preset “${target}”`, true); render(); }
+      };
+
+      const msgRows = m.messages.map((msg) => {
+        const typeSel = el('select', { onchange: () => saveMidi({ messageProps: { [`Type${msg.n}`]: +typeSel.value } }) },
+          ...m.types.map((t, i) => el('option', { value: String(i) }, t)));
+        typeSel.value = String(msg.type);
+
+        const numInp = (key, val, min, max, disabled) => {
+          const inp = el('input', {
+            type: 'number', min: String(min), max: String(max), value: String(val),
+            disabled: disabled ? '' : undefined,
+            onchange: () => {
+              const clamped = Math.min(max, Math.max(min, Math.round(Number(inp.value) || 0)));
+              inp.value = String(clamped);
+              saveMidi({ messageProps: { [key]: clamped } });
+            },
+          });
+          return inp;
+        };
+
+        const active = msg.type !== 0;
+        const isPC = msg.type === 1;
+        return el('div', { class: `midi-row ${active ? 'assigned' : ''}` },
+          el('span', { class: 'slot-n' }, `#${msg.n}`),
+          el('label', {}, el('span', { class: 'label' }, 'Type'), typeSel),
+          el('label', {}, el('span', { class: 'label' }, 'Ch'), numInp(`Chan${msg.n}`, msg.chan, 1, 16, !active)),
+          el('label', {}, el('span', { class: 'label' }, isPC ? 'Prog #' : msg.type === 2 ? 'CC #' : 'Note'), numInp(`Val1${msg.n}`, msg.val1, 0, 127, !active)),
+          el('label', {}, el('span', { class: 'label' }, msg.type === 2 ? 'Value' : 'Vel'), numInp(`Val2${msg.n}`, msg.val2, 0, 127, !active || isPC)),
+          el('label', {}, el('span', { class: 'label' }, 'MSB (-1=off)'), numInp(`MSB${msg.n}`, msg.msb, -1, 127, !isPC)),
+          el('label', {}, el('span', { class: 'label' }, 'LSB (-1=off)'), numInp(`LSB${msg.n}`, msg.lsb, -1, 127, !isPC)));
+      });
+
+      sections.push(el('div', { class: 'hw-card' },
+        el('div', { class: 'pop-head' },
+          el('strong', {}, 'MIDI Out Messages (1–5)'),
+          el('div', { class: 'chip-row' },
+            preSel,
+            el('button', { class: 'chip active', onclick: () => saveMidi({ action: 'test' }, 'Sent MIDI test message') }, 'Test Send'),
+            m.preset ? el('button', { class: 'chip', onclick: () => saveMidi({ presetAction: 'save' }, `Saved “${m.preset}”`) }, 'Save') : null,
+            el('button', { class: 'chip', onclick: createPreset }, 'Save as…'),
+            m.preset ? el('button', { class: 'chip danger-chip', onclick: deletePreset }, 'Delete') : null)),
+        el('div', { class: 'midi-rows' }, ...msgRows)));
+    }
+
+    return el('div', { class: 'hw-stack' }, ...sections);
   }
 
   function renderSwitches() {

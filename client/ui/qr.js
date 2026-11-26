@@ -147,8 +147,8 @@ export function qrMatrix(text) {
     setFn(6, i, i % 2 === 0);
     setFn(i, 6, i % 2 === 0);
   }
-  // Reserve format info + dark module
-  for (let i = 0; i <= 8; i++) { setFn(8, i, 0); setFn(i, 8, 0); }
+  // Reserve format info (skipping row 6 / col 6 timing pattern) + dark module
+  for (let i = 0; i <= 8; i++) if (i !== 6) { setFn(8, i, 0); setFn(i, 8, 0); }
   for (let i = 0; i < 8; i++) { setFn(8, size - 1 - i, 0); setFn(size - 1 - i, 8, 0); }
   setFn(size - 8, 8, 1);
 

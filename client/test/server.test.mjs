@@ -1,0 +1,268 @@
+import { describe, it, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { spawn } from 'node:child_process';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+
+function createMockCoreUnit() {
+  const calls = [];
+  const fsProps = {
+    ExtAmpTip: false, ExtAmpRing: false, ExtAmpBoth: false,
+    LastScene: -1, LastSceneState: 0,
+  };
+  const fsMeta = {
+    ExtAmpTip: { type: 'boolean' }, ExtAmpRing: { type: 'boolean' }, ExtAmpBoth: { type: 'boolean' },
+  };
+  for (let i = 1; i <= 10; i++) {
+    fsProps[`FootSwitchOn${i}`] = i === 1;
+    fsProps[`FootSwitchText${i}`] = `SW ${i}`;
+    fsProps[`UserFootSwitchText${i}`] = '';
+    fsProps[`FootSwitchColour${i}`] = 1;
+    fsProps[`ModeNew${i}`] = 0;
+    fsProps[`Module${i}`] = i === 1 ? 'Anxiety OD' : 'Unassigned';
+    fsProps[`ModuleList${i}`] = ['Unassigned', 'Anxiety OD', 'Neural Amp Modeler'];
+    fsProps[`Operation${i}`] = i === 1 ? 'On' : '';
+    fsProps[`SceneActive${i}`] = false;
+    fsProps[`SceneState${i}`] = 0;
+    fsProps[`SceneNumberOfStates${i}`] = 1;
+    fsProps[`MacroColour${i}`] = 1;
+    fsProps[`State2MacroColour${i}`] = 2;
+    fsMeta[`FootSwitchOn${i}`] = { type: 'boolean' };
+    fsMeta[`ModeNew${i}`] = { type: 'integer', minimum: 0, maximum: 2 };
+    fsMeta[`MacroColour${i}`] = { type: 'integer', minimum: 0, maximum: 13 };
+    fsMeta[`State2MacroColour${i}`] = { type: 'integer', minimum: 0, maximum: 13 };
+    fsMeta[`SceneNumberOfStates${i}`] = { type: 'integer', minimum: 1, maximum: 2 };
+    fsMeta[`SceneActive${i}`] = { type: 'boolean' };
+  }
+
+  const objects = {
+    '/Evil/API/Rigs': {
+      meta: { properties: { loadedColor: { type: 'integer', minimum: 1, maximum: 13 } } },
+      value: {
+        product: 'HV01', hasVocals: true, hasExtAmp: true, hasAltOut: true, hasSeperateOutput: true, hasSongView: false,
+        loadedID: 'rig-1', loadedSrID: 'sr-1', loadedName: 'Mock Rig', loadedColor: 2, loadedProgMIDICC: -1, dirty: false,
+        RigIds: ['rig-1'], RigSrIds: ['sr-1'], RigNames: ['Mock Rig'], RigColors: [2],
+        AllRigIds: ['rig-1'], AllRigNames: ['Mock Rig'], AllRigColors: [2],
+      },
+    },
+    '/Evil/API/Setlists': {
+      meta: { properties: {} },
+      value: { SetlistIds: ['sl-1'], SetlistNames: ['USER'], SetlistCounts: [1], loadedID: 'sl-1', loadedName: 'USER' },
+    },
+    '/Evil/API/Blocks': {
+      meta: { properties: {} },
+      value: {
+        ModuleTypes: ['Empty Slot', 'Anxiety OD', 'Neural Amp Modeler'],
+        BlockSelectorCategories: ['Overdrive', 'Clone'],
+        BlockSelectorCategoriesForDisplay: ['Overdrive', 'Clone'],
+      },
+    },
+    '/Evil/Engine/CPUMeter': {
+      meta: { properties: { CPUTimeSmoothed: { type: 'number', minimum: 0, maximum: 200, 'x-options': { format: '%.0f %%' } } } },
+      value: { CPUTimeSmoothed: 0.25 },
+    },
+    '/Evil/Engine/Tempo': {
+      meta: { properties: { Tempo: { type: 'number', minimum: 30, maximum: 240, 'x-options': { format: '%.2f BPM' } } } },
+      value: { Tempo: 0.4285714 },
+    },
+    '/Evil/Engine/Patch/Chain': {
+      meta: { properties: { Routing: { type: 'integer', minimum: 0, maximum: 9 }, ModuleType1: { type: 'integer', minimum: 0, maximum: 10 }, ModuleType2: { type: 'integer', minimum: 0, maximum: 10 } } },
+      value: { Routing: 0, ModuleType1: 1, ModuleType2: 2, ...Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`ModuleType${i + 3}`, 0])) },
+    },
+    '/Evil/Engine/Patch/Rig': {
+      meta: { properties: { ExtAmp: { type: 'integer', minimum: 0, maximum: 3, 'x-options': { strings: ['None', 'Tip', 'Ring', 'Both'] } }, MIDIOut: { type: 'string' } } },
+      value: { ExtAmp: 0, MIDIOut: '--' },
+    },
+    '/Evil/Engine/Patch/Anxiety_OD': {
+      meta: { properties: { On: { type: 'boolean' }, Drive: { type: 'number', minimum: 0, maximum: 100, 'x-options': { format: '%.0f %%', default: 0.5 } }, PresetName: { type: 'string' } } },
+      value: { On: true, Drive: 0.5, PresetName: '+Default', order: ['Drive'], labels: ['Drive'] },
+    },
+    '/Evil/Engine/Patch/Neural_Amp_Modeler': {
+      meta: { properties: { On: { type: 'boolean' }, LoadedClone: { type: 'string', 'x-options': { fileType: 9, startPath: 'Neural Amp Modeler' } } } },
+      value: { On: true, LoadedClone: 'Neural Amp Modeler/User/Amp.nam', order: ['LoadedClone'], labels: ['Model File'] },
+    },
+    '/Evil/Engine/FootSwitch': { meta: { properties: fsMeta }, value: fsProps },
+    '/Evil/Engine/Pedal1': { meta: { properties: { PedalMode: { type: 'integer', minimum: 0, maximum: 2 }, AutoEngageMode: { type: 'integer', minimum: 0, maximum: 2 }, AutoEngageDelay: { type: 'number', minimum: 0, maximum: 5000 } } }, value: { PedalMode: 1, AutoEngageMode: 0, AutoEngageDelay: 0, Module1: 'Unassigned', Module2: 'Unassigned', Module3: 'Unassigned', Module4: 'Unassigned', ModuleList1: ['Unassigned'], ModuleList2: ['Unassigned'], ModuleList3: ['Unassigned'], ModuleList4: ['Unassigned'] } },
+    '/Evil/Engine/Pedal2': { meta: { properties: { AutoEngageMode: { type: 'integer', minimum: 0, maximum: 2 }, AutoEngageDelay: { type: 'number', minimum: 0, maximum: 5000 } } }, value: { AutoEngageMode: 0, AutoEngageDelay: 0, Module1: 'Unassigned', Module2: 'Unassigned', Module3: 'Unassigned', Module4: 'Unassigned', ModuleList1: ['Unassigned'], ModuleList2: ['Unassigned'], ModuleList3: ['Unassigned'], ModuleList4: ['Unassigned'] } },
+    '/Evil/Engine/MIDIOutCtrl': {
+      meta: {
+        properties: Object.fromEntries([1, 2, 3, 4, 5].flatMap((n) => [
+          [`Type${n}`, { type: 'integer', minimum: 0, maximum: 4, 'x-options': { strings: ['None', 'Program Change', 'Control Change', 'Note-On', 'Note-Off'] } }],
+          [`Chan${n}`, { type: 'integer', minimum: 1, maximum: 16 }],
+          [`Val1${n}`, { type: 'integer', minimum: 0, maximum: 127 }],
+          [`Val2${n}`, { type: 'integer', minimum: 0, maximum: 127 }],
+          [`MSB${n}`, { type: 'integer', minimum: -1, maximum: 127 }],
+          [`LSB${n}`, { type: 'integer', minimum: -1, maximum: 127 }],
+        ])),
+      },
+      value: {
+        LoadedPreset: '',
+        ...Object.fromEntries([1, 2, 3, 4, 5].flatMap((n) => [
+          [`Type${n}`, 0], [`Chan${n}`, 1], [`Val1${n}`, 0], [`Val2${n}`, 0], [`MSB${n}`, -1], [`LSB${n}`, -1],
+        ])),
+      },
+    },
+    '/Evil/Engine/Settings/Midi': {
+      meta: { properties: { Channel: { type: 'integer', minimum: 0, maximum: 16, 'x-options': { strings: ['Omni', ...Array.from({ length: 16 }, (_, i) => String(i + 1))] } }, MIDIThrough: { type: 'boolean' }, MBCIn: { type: 'boolean' }, SendProgramChange: { type: 'boolean' }, ReceiveProgramChange: { type: 'boolean' } } },
+      value: { Channel: 0, MIDIThrough: false, MBCIn: false, SendProgramChange: false, ReceiveProgramChange: false },
+    },
+  };
+
+  const server = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => (body += c));
+    req.on('end', () => {
+      res.setHeader('Content-Type', 'application/json');
+      if (req.url.startsWith('/api/v1/object-meta')) {
+        const p = req.url.slice('/api/v1/object-meta'.length);
+        if (!objects[p]) { res.statusCode = 404; return res.end('{}'); }
+        return res.end(JSON.stringify(objects[p].meta));
+      }
+      if (req.url.startsWith('/api/v1/object-properties')) {
+        const p = req.url.slice('/api/v1/object-properties'.length);
+        if (!objects[p]) { res.statusCode = 404; return res.end('{}'); }
+        if (req.method === 'PUT') {
+          const patch = JSON.parse(body);
+          Object.assign(objects[p].value, patch);
+          calls.push({ kind: 'put', path: p, patch });
+          return res.end(JSON.stringify({ ok: true }));
+        }
+        return res.end(JSON.stringify(objects[p].value));
+      }
+      if (req.url.startsWith('/api/v1/object-method')) {
+        const rest = req.url.slice('/api/v1/object-method'.length);
+        const lastSlash = rest.lastIndexOf('/');
+        const p = rest.slice(0, lastSlash);
+        const method = rest.slice(lastSlash + 1);
+        const args = JSON.parse(body || '{}').arguments ?? [];
+        calls.push({ kind: 'call', path: p, method, args });
+        let ret = true;
+        if (method === 'categoryOfBlock') ret = args[0] === 'Anxiety OD' ? 'Overdrive' : 'Clone';
+        else if (method === 'categoryBlocks') ret = args[0] === 'Overdrive' ? ['Anxiety OD'] : ['Neural Amp Modeler'];
+        else if (method === 'blockPresets') ret = ['+Default', 'My Custom'];
+        else if (method === 'serializeBlock') ret = JSON.stringify({ data: { [args[0]]: {} } });
+        else if (method === 'ls') ret = args[1] === 0 ? ['User'] : ['Amp.nam'];
+        else if (method === 'presets') ret = ['Lead PC'];
+        else if (method === 'operationList') ret = ['On'];
+        else if (method === 'operationEnableList') ret = [true];
+        else if (method === 'paramList') ret = [];
+        return res.end(JSON.stringify({ methodReturnValue: ret }));
+      }
+      res.statusCode = 404;
+      res.end('{}');
+    });
+  });
+
+  return { server, calls, objects };
+}
+
+describe('Bridge server API & validation paths', () => {
+  let mock;
+  let bridgeProc;
+  let baseUrl;
+
+  before(async () => {
+    mock = createMockCoreUnit();
+    await new Promise((r) => mock.server.listen(0, '127.0.0.1', r));
+    const mockPort = mock.server.address().port;
+    const bridgePort = 18787 + Math.floor(Math.random() * 500);
+    baseUrl = `http://127.0.0.1:${bridgePort}`;
+
+    bridgeProc = spawn(process.execPath, [path.join(ROOT, 'client/server.mjs')], {
+      env: { ...process.env, PORT: String(bridgePort), BIND: '127.0.0.1', HR_HOST: `127.0.0.1:${mockPort}` },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('bridge startup timeout')), 5000);
+      bridgeProc.stdout.on('data', (chunk) => {
+        if (String(chunk).includes(`http://localhost:${bridgePort}`)) { clearTimeout(timer); resolve(); }
+      });
+      bridgeProc.on('exit', (code) => { clearTimeout(timer); reject(new Error(`bridge exited ${code}`)); });
+    });
+  });
+
+  after(async () => {
+    bridgeProc?.kill('SIGTERM');
+    await new Promise((r) => mock.server.close(r));
+  });
+
+  const api = async (p, body) => {
+    const r = await fetch(`${baseUrl}${p}`, body === undefined ? undefined : {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    return { status: r.status, json: await r.json().catch(() => null) };
+  };
+
+  it('detects HeadRush Core capabilities and 10 footswitches dynamically', async () => {
+    const st = await api('/api/state');
+    assert.equal(st.status, 200);
+    assert.equal(st.json.capabilities.modelName, 'HeadRush Core');
+    assert.equal(st.json.capabilities.footswitches, 10);
+    assert.equal(st.json.capabilities.banks, 2);
+    assert.equal(st.json.capabilities.hasVocals, true);
+    assert.equal(st.json.capabilities.hasExtAmp, true);
+
+    const fs = await api('/api/footswitches');
+    assert.equal(fs.status, 200);
+    assert.equal(fs.json.length, 10);
+    assert.equal(fs.json[0].bank, 'A');
+    assert.equal(fs.json[9].bank, 'B');
+  });
+
+  it('enforces write allowlist and typed parameter validation on /api/set', async () => {
+    const blocked = await api('/api/set', { path: '/Evil/Engine/Patch/Chain', props: { Routing: 1 } });
+    assert.equal(blocked.status, 403);
+
+    const badType = await api('/api/set', { path: '/Evil/Engine/Patch/Anxiety_OD', props: { Drive: 'bad' } });
+    assert.equal(badType.status, 400);
+
+    const ok = await api('/api/set', { path: '/Evil/Engine/Patch/Anxiety_OD', props: { Drive: 0.8 } });
+    assert.equal(ok.status, 200);
+    const rigs = await api('/api/rigs');
+    assert.equal(rigs.json.edited, true);
+  });
+
+  it('protects factory (+) presets and validates file paths against traversal', async () => {
+    assert.equal((await api('/api/block/preset/save', { name: 'Anxiety OD', preset: '+Factory' })).status, 400);
+    assert.equal((await api('/api/block/preset/rename', { name: 'Anxiety OD', oldPreset: '+Default', newPreset: 'X' })).status, 400);
+    assert.equal((await api('/api/block/preset/delete', { name: 'Anxiety OD', preset: '+Default' })).status, 400);
+    assert.equal((await api('/api/block/preset/save', { name: 'Anxiety OD', preset: 'Custom Lead' })).status, 200);
+
+    assert.equal((await api('/api/files?dir=../../etc&fileType=9')).status, 400);
+    assert.equal((await api('/api/files?dir=Rigs&fileType=9')).status, 400);
+    const okFiles = await api('/api/files?dir=Neural%20Amp%20Modeler&fileType=9');
+    assert.equal(okFiles.status, 200);
+    assert.deepEqual(okFiles.json.files, ['Amp.nam']);
+
+    assert.equal((await api('/api/block/file', { path: '/Evil/Engine/Patch/Neural_Amp_Modeler', key: 'LoadedClone', filePath: '../bad.nam' })).status, 400);
+    assert.equal((await api('/api/block/file', { path: '/Evil/Engine/Patch/Neural_Amp_Modeler', key: 'LoadedClone', filePath: 'Neural Amp Modeler/User/Amp.nam' })).status, 200);
+  });
+
+  it('validates 10-switch moveAssignment, Ext Amp, MIDI Out, and rig export/import', async () => {
+    assert.equal((await api('/api/assign/footswitch/move', { from: 1, to: 11 })).status, 400);
+    const moved = await api('/api/assign/footswitch/move', { from: 2, to: 10 });
+    assert.equal(moved.status, 200);
+    assert.ok(mock.calls.some((c) => c.method === 'moveAssignment' && c.args[0] === 1 && c.args[1] === 9));
+
+    const ea = await api('/api/extamp', { live: { ExtAmpTip: true }, rigDefault: 2 });
+    assert.equal(ea.status, 200);
+    assert.equal(ea.json.live.tip, true);
+    assert.equal(ea.json.rigDefault, 2);
+
+    const md = await api('/api/midi', { messageProps: { Type1: 1, Chan1: 3, Val11: 42 }, settings: { MIDIThrough: true }, rigMidiOut: 'Lead PC' });
+    assert.equal(md.status, 200);
+    assert.equal(md.json.messages[0].type, 1);
+    assert.equal(md.json.messages[0].chan, 3);
+    assert.equal(md.json.messages[0].val1, 42);
+    assert.equal(md.json.settings.midiThrough, true);
+    assert.equal(md.json.rigMidiOut, 'Lead PC');
+
+    const exp = await api('/api/rig/export');
+    assert.equal(exp.status, 200);
+    assert.equal(exp.json.format, 'headrush-rig-snapshot/v1');
+    assert.equal((await api('/api/rig/import', { snapshot: { format: 'wrong' } })).status, 400);
+  });
+});

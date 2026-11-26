@@ -964,7 +964,10 @@ function onChange({ path, prop, value }) {
     if (/^(Module|ModeNew)\d+$/.test(prop)) return refreshSoon();
     return;
   }
-  if (path === '/Evil/Engine/Pedal1' || path === '/Evil/Engine/Pedal2') { assignCtrl.refreshSoon(); return; }
+  if (path === '/Evil/Engine/Pedal1' || path === '/Evil/Engine/Pedal2' || path === '/Evil/Engine/MIDIOutCtrl' || path === '/Evil/Engine/Settings/Midi' || (path === '/Evil/Engine/Patch/Rig' && (prop === 'ExtAmp' || prop === 'MIDIOut'))) {
+    assignCtrl.refreshSoon();
+    return;
+  }
   if (path === '/Evil/Engine/GlobalEQMain' || path === '/Evil/Engine/GlobalEQAmp') { eqPanel.onChange(path, prop, value); return; }
   if (path === '/Evil/Engine/Mic' || path === '/Evil/Engine/MicDryOut') { micPanel.onChange(path, prop, value); return; }
   if (prop === 'Doubling') {
@@ -1000,6 +1003,7 @@ const micPanel = initMicPanel({ button: $('#micBtn'), toast: notify });
 const assignCtrl = createAssignController({
   container: $('#editor'),
   presetCache,
+  modal,
   toast: notify,
   onClose: () => {
     $('#assignBtn').classList.remove('playing');

@@ -465,6 +465,31 @@ main { padding: 20px 24px; display: grid; gap: 20px; }
 .mic-sl { grid-template-columns: 88px 1fr 56px; }
 .mic-preset { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .mic-preset select { flex: 1; max-width: none; }
+
+/* ---- Ext Amp & MIDI Out tab ---- */
+.hw-stack { display: flex; flex-direction: column; gap: 14px; }
+.hw-card {
+  background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 14px;
+  display: flex; flex-direction: column; gap: 12px;
+}
+.hw-card select, .hw-card input[type=number] {
+  background: var(--panel); color: var(--text); border: 1px solid var(--line);
+  border-radius: 7px; padding: 6px 8px; font-size: 12px; width: 100%; min-width: 0;
+}
+.hw-card .pop-head select { width: auto; max-width: 190px; }
+.hw-card label { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.extamp-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 18px; }
+.extamp-live { display: flex; flex-direction: column; gap: 6px; }
+.extamp-def { min-width: 160px; }
+.midi-top-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+.midi-rows { display: flex; flex-direction: column; gap: 8px; }
+.midi-row {
+  display: grid; grid-template-columns: 28px minmax(130px, 1.3fr) repeat(5, minmax(64px, .7fr));
+  gap: 8px; align-items: end; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px;
+}
+.midi-row.assigned { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.midi-row .slot-n { align-self: center; font-weight: 700; text-align: center; }
+@media (max-width: 820px) { .midi-row { grid-template-columns: 24px 1fr 1fr 1fr; } }
 .fs-card {
   --c: var(--accent);
   background: var(--panel-2); border: 1px solid var(--line); border-top: 3px solid var(--c);

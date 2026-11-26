@@ -991,6 +991,134 @@ async function updateDrums({ action, props }) {
   return drumsView();
 }
 
+// ---- External Amp Switching & MIDI Out --------------------------------------------------
+const MIDI_OUT = '/Evil/Engine/MIDIOutCtrl';
+const MIDI_SET = '/Evil/Engine/Settings/Midi';
+const PATCH_RIG = '/Evil/Engine/Patch/Rig';
+
+async function extAmpView() {
+  const r = await hr.get(RIGS).catch(() => ({}));
+  if (!r.hasExtAmp) return { available: false };
+  const [f, rigMeta, rigVal] = await Promise.all([
+    hr.get(FS),
+    hr.schema(PATCH_RIG),
+    hr.get(PATCH_RIG),
+  ]);
+  return {
+    available: true,
+    live: { tip: !!f.ExtAmpTip, ring: !!f.ExtAmpRing, both: !!f.ExtAmpBoth },
+    rigDefault: rigVal.ExtAmp ?? 0,
+    options: rigMeta.properties?.ExtAmp?.['x-options']?.strings ?? ['None', 'Tip', 'Ring', 'Both'],
+  };
+}
+
+async function updateExtAmp({ live, rigDefault }) {
+  const r = await hr.get(RIGS).catch(() => ({}));
+  if (!r.hasExtAmp) throw Object.assign(new Error('this unit does not support External Amp switching'), { status: 400 });
+  if (live && typeof live === 'object') {
+    const out = {};
+    for (const k of ['ExtAmpTip', 'ExtAmpRing', 'ExtAmpBoth']) {
+      if (k in live) out[k] = !!live[k];
+    }
+    if (Object.keys(out).length) await hr.setParams(FS, out);
+  }
+  if (rigDefault !== undefined) {
+    await hr.setParams(PATCH_RIG, { ExtAmp: Number(rigDefault) });
+    setEdited(true);
+  }
+  return extAmpView();
+}
+
+async function midiView() {
+  const [mMeta, mVal, presets, sMeta, sVal, rigVal, rigsVal] = await Promise.all([
+    hr.schema(MIDI_OUT),
+    hr.get(MIDI_OUT),
+    hr.call(MIDI_OUT, 'presets', []).catch(() => []),
+    hr.schema(MIDI_SET).catch(() => ({ properties: {} })),
+    hr.get(MIDI_SET).catch(() => ({})),
+    hr.get(PATCH_RIG).catch(() => ({})),
+    hr.get(RIGS).catch(() => ({})),
+  ]);
+  const types = mMeta.properties?.Type1?.['x-options']?.strings ?? ['None', 'Program Change', 'Control Change', 'Note-On', 'Note-Off'];
+  const messages = Array.from({ length: 5 }, (_, i) => {
+    const n = i + 1;
+    return {
+      n,
+      type: mVal[`Type${n}`] ?? 0,
+      chan: mVal[`Chan${n}`] ?? 1,
+      val1: mVal[`Val1${n}`] ?? 0,
+      val2: mVal[`Val2${n}`] ?? 0,
+      msb: mVal[`MSB${n}`] ?? -1,
+      lsb: mVal[`LSB${n}`] ?? -1,
+    };
+  });
+  return {
+    types,
+    preset: mVal.LoadedPreset ?? '',
+    presets: presets ?? [],
+    messages,
+    rigMidiOut: rigVal.MIDIOut ?? '--',
+    progMidiCC: rigsVal.loadedProgMIDICC ?? -1,
+    settings: {
+      channel: sVal.Channel ?? 0,
+      channels: sMeta.properties?.Channel?.['x-options']?.strings ?? ['Omni', ...Array.from({ length: 16 }, (_, i) => String(i + 1))],
+      midiThrough: !!sVal.MIDIThrough,
+      receiveClock: !!sVal.MBCIn,
+      sendPC: !!sVal.SendProgramChange,
+      receivePC: !!sVal.ReceiveProgramChange,
+    },
+  };
+}
+
+async function updateMidi({ action, presetAction, preset, newName, messageProps, rigMidiOut, settings }) {
+  if (action === 'test') {
+    await hr.call(MIDI_OUT, 'test', []);
+    return midiView();
+  }
+  if (presetAction === 'load') {
+    if (!preset) throw Object.assign(new Error('preset name required'), { status: 400 });
+    await hr.call(MIDI_OUT, 'loadPreset', [preset, false]);
+  } else if (presetAction === 'create') {
+    const clean = cleanName(preset);
+    if (!clean) throw Object.assign(new Error('give the MIDI preset a name'), { status: 400 });
+    const ok = await hr.call(MIDI_OUT, 'createPreset', [clean]);
+    if (ok === false) throw new Error(`the unit refused to create MIDI preset "${clean}"`);
+  } else if (presetAction === 'save') {
+    const ok = await hr.call(MIDI_OUT, 'saveCurrentPreset', []);
+    if (ok === false) throw new Error('the unit refused to save the current MIDI preset');
+  } else if (presetAction === 'rename') {
+    const clean = cleanName(newName);
+    if (!preset || !clean) throw Object.assign(new Error('old and new preset names required'), { status: 400 });
+    const ok = await hr.call(MIDI_OUT, 'renamePreset', [preset, clean]);
+    if (ok === false) throw new Error(`the unit refused to rename MIDI preset "${preset}"`);
+  } else if (presetAction === 'delete') {
+    if (!preset) throw Object.assign(new Error('preset name required'), { status: 400 });
+    const ok = await hr.call(MIDI_OUT, 'deletePreset', [preset]);
+    if (ok === false) throw new Error(`the unit refused to delete MIDI preset "${preset}"`);
+  }
+  if (messageProps && typeof messageProps === 'object') {
+    const allowed = {};
+    for (const [k, v] of Object.entries(messageProps)) {
+      if (/^(Type|Chan|Val1|Val2|MSB|LSB)[1-5]$/.test(k)) allowed[k] = v;
+      else throw Object.assign(new Error(`MIDI property not writable: ${k}`), { status: 400 });
+    }
+    if (Object.keys(allowed).length) await hr.setParams(MIDI_OUT, allowed);
+  }
+  if (typeof rigMidiOut === 'string') {
+    await hr.set(PATCH_RIG, { MIDIOut: rigMidiOut || '--' });
+    setEdited(true);
+  }
+  if (settings && typeof settings === 'object') {
+    const allowed = {};
+    for (const [k, v] of Object.entries(settings)) {
+      if (['Channel', 'MIDIThrough', 'MBCIn', 'SendProgramChange', 'ReceiveProgramChange'].includes(k)) allowed[k] = v;
+      else throw Object.assign(new Error(`MIDI setting not writable: ${k}`), { status: 400 });
+    }
+    if (Object.keys(allowed).length) await hr.setParams(MIDI_SET, allowed);
+  }
+  return midiView();
+}
+
 // ---- Mic / Vocal Dry Out (HeadRush Core & Prime with hasVocals) -------------------------
 const MIC_PATHS = { mic: '/Evil/Engine/Mic', dryOut: '/Evil/Engine/MicDryOut' };
 const MIC_PARAMS = [
@@ -1147,6 +1275,14 @@ http.createServer(async (req, res) => {
     if (url.pathname === '/api/mic') {
       if (req.method === 'POST') return json(res, 200, await updateMic(await readBody(req)));
       return json(res, 200, await micView());
+    }
+    if (url.pathname === '/api/extamp') {
+      if (req.method === 'POST') return json(res, 200, await updateExtAmp(await readBody(req)));
+      return json(res, 200, await extAmpView());
+    }
+    if (url.pathname === '/api/midi') {
+      if (req.method === 'POST') return json(res, 200, await updateMidi(await readBody(req)));
+      return json(res, 200, await midiView());
     }
     if (url.pathname === '/api/drums') {
       if (req.method === 'POST') return json(res, 200, await updateDrums(await readBody(req)));
