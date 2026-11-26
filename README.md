@@ -36,6 +36,7 @@ HR_HOST=headrushflexprime.local PORT=8787 node client/server.mjs
 ## Web UI Features
 
 ### Editor (`/`)
+- **Responsive PC / Tablet / Mobile Layout & PWA**: Adapts smoothly from desktop monitors to iPads and phones with a horizontally scrollable signal chain (with touch-safe press-and-hold drag reordering), an **`Auto | Knobs | Sliders`** control toggle (automatically switching to full-width touch sliders on narrow screens), bottom-sheet popovers on mobile, and a **PWA manifest & home-screen icon** so you can install HeadRush Control to your iPad/iPhone/Android home screen as a full-screen standalone app.
 - **Signal Chain Diagram**: All 14 slots and dynamic signal routings — 5 guitar routings (`Straight Path`, `Middle Split 3-4-3 / 5-3-3 / 7-2-3`, `Immediate Split`) plus 5 Vocal & Dual-Instrument routings (`Vocal Straight`, `Dual Path 7-7 / 4-10 / 2-12`, `Dual Guitar`) automatically unlocked on vocal-capable units (Core / Prime) — with custom SVG category icons (including Vocal), optional unit artwork, click/double-click bypass, and drag-and-drop block reordering.
 - **Block Parameter Editor**: Rotary SVG knobs (drag, Shift-drag for fine control, scroll wheel, double-click to reset), toggles, dropdowns, dual A/B parameter groups, Slot EQ & mix, plus live **Unit File Browser** (`Browse`) for NAM models, Amp Clones, SuperClones, IRs, and Reverbs.
 - **Model & Preset Management**: 3-column model/preset browser (respecting the unit's DSP & 2-instance availability flags), plus inline **Preset** switcher and **`⋯`** menu to **Save**, **Rename**, and **Delete** custom user presets (factory `+` presets are protected).
@@ -47,7 +48,7 @@ HR_HOST=headrushflexprime.local PORT=8787 node client/server.mjs
 - **Global EQ** (*EQ*): Main Out and Amp Out 4-band parametric EQ with live 400-point DSP frequency response curve, Master Gain, Shelf/Cut toggles, and Reset.
 - **Drum Machine** (*Drums*): Play/Stop, Mute, Fill, Bridge, Outro, Accent, Style/Pattern/Kit selectors, Volume & Intensity sliders, Auto tempo / Count-in / Auto fill, and live bar/beat readout.
 - **Tempo & Tap Tempo** (*Tempo*): Rolling-average Tap Tempo pad, `−1`/`+1` nudges, and direct BPM entry (`30–240 BPM`).
-- **Connection & LAN QR** (*Live* indicator): Displays resolved unit hostname/IP, device model, live DSP CPU %, manual host switcher, `Auto-discover`, `Scan LAN`, and a scannable SVG QR code for opening `/perform` or `/` on an iPad or phone.
+- **Connection, LAN QR & API Check** (*Live* indicator): Displays resolved unit hostname/IP, device model, live DSP CPU %, manual host switcher, `Auto-discover`, `Scan LAN`, an in-browser **API Check** modal that diffs your live unit against the saved baseline after firmware updates, and a scannable SVG QR code for opening `/perform` or `/` on an iPad or phone.
 
 ### Performance Mode (`/perform`)
 - Stage-ready layout with large rig title, next-rig preview, prev/next stepping (`←`/`→`), adaptive **6 / 8 / 10** footswitch/scene pads (with a **Bank A / Bank B / All** switcher on 10-switch Core units; keyboard shortcuts `1`–`9`, `0` for FS 10, `b` to cycle banks), full-screen chromatic **Tuner** (`t`), **Mic** (on Core/Prime), **Global EQ**, **Drums**, **Tap Tempo**, Connection/QR popover, and Screen Wake Lock.

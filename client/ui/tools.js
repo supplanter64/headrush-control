@@ -137,6 +137,125 @@ export function initConnectionPanel({ button, toast, defaultQr = 'perform' }) {
     }
   }
 
+  let apiModal = null;
+  function ensureApiModal() {
+    if (apiModal) return apiModal;
+    const body = el('div', { class: 'api-modal-body' });
+    const title = el('h3', {}, 'API & Firmware Check');
+    const pill = el('span', { class: 'pill' }, 'Checking…');
+    const close = () => { modal.hidden = true; };
+    const recheckBtn = el('button', { class: 'primary', onclick: () => loadApiDiff() }, 'Re-check');
+    const dlBtn = el('button', {
+      onclick: () => {
+        const a = document.createElement('a');
+        a.href = '/api/schema/live';
+        a.download = '';
+        document.body.append(a);
+        a.click();
+        a.remove();
+        toast?.('Downloading live privacy-safe JSON API schema…', true);
+      },
+    }, 'Download JSON');
+    const modal = el('div', {
+      id: 'apiDiffModal',
+      class: 'modal',
+      hidden: '',
+      onclick: (e) => { if (e.target === modal) close(); },
+    }, el('div', { class: 'modal-box api-modal-box' },
+      el('div', { class: 'file-modal-head' },
+        el('div', { class: 'api-head-left' }, title, pill),
+        el('button', { class: 'close', 'aria-label': 'Close', onclick: close }, '×')),
+      body,
+      el('div', { class: 'modal-actions' }, dlBtn, recheckBtn, el('button', { onclick: close }, 'Close'))));
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !modal.hidden) close(); });
+    document.body.append(modal);
+    apiModal = { modal, body, pill, recheckBtn, dlBtn };
+    return apiModal;
+  }
+
+  async function loadApiDiff() {
+    const ui = ensureApiModal();
+    ui.modal.hidden = false;
+    ui.pill.className = 'pill';
+    ui.pill.textContent = 'Checking…';
+    ui.recheckBtn.disabled = true;
+    ui.body.replaceChildren(el('div', { class: 'pop-empty' }, 'Reading live /api/v1/subtree from unit and comparing against saved baseline…'));
+    try {
+      const r = await fetch('/api/schema/diff');
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error ?? `API check failed (${r.status})`);
+      const u = d.unit ?? {};
+      const b = d.baseline ?? {};
+      const diff = d.diff;
+      const summary = el('div', { class: 'kv api-summary' },
+        el('span', {}, 'Unit'), el('strong', {}, `${u.modelName ?? 'Unknown'} (${u.product ?? '?'})`),
+        el('span', {}, 'Host'), el('span', {}, u.host || 'Connected unit'),
+        el('span', {}, 'Live API'), el('span', {}, `${u.objectCount ?? 0} objects · ${u.modelCount ?? 0} models · ${u.footswitches ?? '?'} footswitches`),
+        el('span', {}, 'Baseline'), el('span', {}, b.found ? `${b.file} (${b.objectCount} objects · ${b.modelCount ?? '?'} models)` : `${b.file} (not saved yet)`));
+
+      if (!b.found) {
+        ui.pill.className = 'pill warn';
+        ui.pill.textContent = 'No baseline';
+        ui.body.replaceChildren(
+          summary,
+          el('div', { class: 'pop-note' },
+            'No saved baseline schema exists yet for this unit model. Run ',
+            el('code', {}, 'npm run api:update'),
+            ' or click ',
+            el('strong', {}, 'Download JSON'),
+            ' to save one.'));
+      } else if (!diff.hasChanges) {
+        ui.pill.className = 'pill ok';
+        ui.pill.textContent = 'In sync · 0 changes';
+        ui.body.replaceChildren(
+          summary,
+          el('div', { class: 'api-ok-banner' }, 'Live unit API matches the saved baseline schema with zero differences.'));
+      } else {
+        ui.pill.className = 'pill warn';
+        ui.pill.textContent = 'Drift detected';
+        const groups = [];
+        const addGroup = (heading, items) => {
+          if (!items.length) return;
+          groups.push(el('div', { class: 'api-diff-group' },
+            el('div', { class: 'label' }, heading),
+            ...items.map(([cls, text]) => el('div', { class: `api-diff-line ${cls}` }, text))));
+        };
+        addGroup('Unit capabilities', diff.unitChanges.map((c) => ['mod', `~ ${c.field}: ${JSON.stringify(c.from)} → ${JSON.stringify(c.to)}`]));
+        addGroup('Object paths', [
+          ...diff.pathsAdded.map((p) => ['add', `+ ${p}`]),
+          ...diff.pathsRemoved.map((p) => ['rem', `- ${p}`]),
+        ]);
+        for (const [objPath, ch] of Object.entries(diff.objectChanges ?? {})) {
+          addGroup(objPath, [
+            ...ch.propsAdded.map((k) => ['add', `+ prop ${k}`]),
+            ...ch.propsRemoved.map((k) => ['rem', `- prop ${k}`]),
+            ...ch.propsChanged.map((c) => ['mod', `~ prop ${c.name}`]),
+            ...ch.methodsAdded.map((k) => ['add', `+ method ${k}`]),
+            ...ch.methodsRemoved.map((k) => ['rem', `- method ${k}`]),
+            ...ch.methodsChanged.map((c) => ['mod', `~ method ${c.name}`]),
+          ]);
+        }
+        addGroup(`Patch models (+${diff.modelsAdded.length} / -${diff.modelsRemoved.length})`, [
+          ...diff.modelsAdded.map((m) => ['add', `+ ${m}`]),
+          ...diff.modelsRemoved.map((m) => ['rem', `- ${m}`]),
+        ]);
+        ui.body.replaceChildren(
+          summary,
+          el('div', { class: 'api-diff-list' }, ...groups),
+          el('div', { class: 'pop-note' },
+            'New models, presets, and parameters work automatically. To refresh the saved baseline and docs, run ',
+            el('code', {}, 'npm run api:update'),
+            '.'));
+      }
+    } catch (e) {
+      ui.pill.className = 'pill err';
+      ui.pill.textContent = 'Error';
+      ui.body.replaceChildren(el('div', { class: 'pop-err' }, e.message));
+    } finally {
+      ui.recheckBtn.disabled = false;
+    }
+  }
+
   function render() {
     if (!status) {
       pop.replaceChildren(el('div', { class: 'pop-empty' }, 'Loading bridge status…'));
@@ -197,6 +316,12 @@ export function initConnectionPanel({ button, toast, defaultQr = 'perform' }) {
           disabled: scanning ? '' : undefined,
           onclick: scan,
         }, scanning ? 'Scanning…' : 'Scan LAN'),
+        el('button', {
+          class: 'chip',
+          disabled: unit.connected ? undefined : '',
+          title: 'Compare live unit API against saved docs/api-<model>.json baseline',
+          onclick: () => { pop.hidden = true; loadApiDiff(); },
+        }, 'API Check'),
         ...quickChips));
 
     // LAN / QR section

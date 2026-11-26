@@ -132,6 +132,9 @@ function createMockCoreUnit() {
     req.on('data', (c) => (body += c));
     req.on('end', () => {
       res.setHeader('Content-Type', 'application/json');
+      if (req.url === '/api/v1/subtree') {
+        return res.end(JSON.stringify(objects));
+      }
       if (req.url.startsWith('/api/v1/object-meta')) {
         const p = req.url.slice('/api/v1/object-meta'.length);
         if (!objects[p]) { res.statusCode = 404; return res.end('{}'); }
@@ -290,5 +293,33 @@ describe('Bridge server API & validation paths', () => {
     const gsUp = await api('/api/settings', { section: 'audio', props: { PhantomPower: true } });
     assert.equal(gsUp.status, 200);
     assert.equal(gsUp.json.sections.audio.controls.find((c) => c.key === 'PhantomPower').value, true);
+  });
+
+  it('serves PWA manifest/icons and live API schema diff endpoints', async () => {
+    const manifest = await fetch(`${baseUrl}/manifest.webmanifest`);
+    assert.equal(manifest.status, 200);
+    assert.match(manifest.headers.get('content-type') ?? '', /manifest\+json/);
+    const mJson = await manifest.json();
+    assert.equal(mJson.display, 'standalone');
+    assert.equal(mJson.name, 'HeadRush Control');
+
+    const icon = await fetch(`${baseUrl}/apple-touch-icon.png`);
+    assert.equal(icon.status, 200);
+    assert.equal(icon.headers.get('content-type'), 'image/png');
+    assert.ok((await icon.arrayBuffer()).byteLength > 200);
+
+    const diff = await api('/api/schema/diff');
+    assert.equal(diff.status, 200);
+    assert.equal(diff.json.unit.product, 'HV01');
+    assert.equal(diff.json.baseline.file, 'docs/api-core.json');
+    assert.equal(diff.json.baseline.found, true);
+    assert.equal(typeof diff.json.diff.hasChanges, 'boolean');
+
+    const live = await fetch(`${baseUrl}/api/schema/live`);
+    assert.equal(live.status, 200);
+    assert.match(live.headers.get('content-disposition') ?? '', /api-core\.json/);
+    const liveJson = await live.json();
+    assert.equal(liveJson.unit.product, 'HV01');
+    assert.equal(liveJson.objects['/Evil/API/Rigs'] !== undefined, true);
   });
 });

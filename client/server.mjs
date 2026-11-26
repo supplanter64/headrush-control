@@ -10,10 +10,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HeadRush } from './hrclient.mjs';
 import { qrTerminal } from './ui/qr.js';
+import { extractSchema, diffSchemas } from '../scripts/api-snapshot.mjs';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const BIND = process.env.BIND ?? '0.0.0.0'; // set BIND=127.0.0.1 for localhost-only
 const UI_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'ui');
+const DOCS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'docs');
 const hr = new HeadRush({ host: process.env.HR_HOST || undefined });
 const unitLabel = () => (hr.host ? (hr.hostName && hr.hostName !== hr.host ? `${hr.hostName} (${hr.host})` : hr.host) : null);
 
@@ -78,6 +80,48 @@ const PRODUCT_NAMES = {
   HV01: 'HeadRush Core',
   HG11: 'HeadRush Prime',
 };
+const PRODUCT_SLUGS = {
+  HG12: 'flexprime',
+  HV01: 'core',
+  HG11: 'prime',
+};
+
+async function liveSchemaInfo() {
+  const subtree = await hr.subtree();
+  const live = extractSchema(subtree);
+  const slug = PRODUCT_SLUGS[live.unit.product] ?? String(live.unit.product || 'unknown').toLowerCase();
+  return { live, slug };
+}
+
+async function schemaDiffView() {
+  const { live, slug } = await liveSchemaInfo();
+  const baselineRel = `docs/api-${slug}.json`;
+  const baselinePath = path.join(DOCS_DIR, `api-${slug}.json`);
+  let baseline = null;
+  try {
+    baseline = JSON.parse(await fs.readFile(baselinePath, 'utf8'));
+  } catch (e) {
+    if (e.code !== 'ENOENT') throw e;
+  }
+  const diff = baseline ? diffSchemas(baseline, live) : null;
+  return {
+    unit: {
+      ...live.unit,
+      objectCount: Object.keys(live.objects).length,
+      host: unitLabel(),
+    },
+    baseline: baseline
+      ? {
+        file: baselineRel,
+        found: true,
+        objectCount: Object.keys(baseline.objects ?? {}).length,
+        modelCount: baseline.unit?.modelCount ?? null,
+      }
+      : { file: baselineRel, found: false },
+    diff,
+    checkedAt: new Date().toISOString(),
+  };
+}
 
 async function footswitchCount() {
   if (fsCountCache) return fsCountCache;
@@ -1271,7 +1315,14 @@ async function state() {
 // ---- HTTP -------------------------------------------------------------------------------
 const json = (res, code, body) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
 const readBody = async (req) => { let s = ''; for await (const c of req) s += c; return s ? JSON.parse(s) : {}; };
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
+const TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+};
 
 http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
@@ -1285,6 +1336,15 @@ http.createServer(async (req, res) => {
       return;
     }
     if (url.pathname === '/api/status') return json(res, 200, await statusView());
+    if (url.pathname === '/api/schema/diff') return json(res, 200, await schemaDiffView());
+    if (url.pathname === '/api/schema/live') {
+      const { live, slug } = await liveSchemaInfo();
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Disposition': `attachment; filename="api-${slug}.json"`,
+      });
+      return res.end(JSON.stringify(live, null, 2) + '\n');
+    }
     if (url.pathname === '/api/discover' && req.method === 'POST') {
       const units = await HeadRush.discoverAll(hr.candidates);
       return json(res, 200, { units, candidates: hr.candidates });

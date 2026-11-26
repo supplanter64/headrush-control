@@ -87,7 +87,24 @@ header {
 .pop-hint { font-size: 11px; color: var(--muted); line-height: 1.35; }
 .pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--line); color: var(--muted); }
 .pill.ok { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.pill.warn { border-color: var(--warn); color: var(--warn); background: rgba(242, 184, 75, .12); }
 .pill.err { border-color: #e5534b; color: #ff9b94; background: rgba(229, 83, 75, .12); }
+
+/* ---- Live API Schema Diff Modal ---- */
+.api-modal-box { width: min(600px, 94vw); display: flex; flex-direction: column; gap: 12px; max-height: 86dvh; }
+.api-head-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.api-modal-body { display: flex; flex-direction: column; gap: 12px; overflow-y: auto; min-height: 0; }
+.api-summary { background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+.api-ok-banner {
+  font-size: 13px; color: #c7f7e0; background: color-mix(in srgb, var(--accent) 12%, var(--panel-2));
+  border: 1px solid var(--accent-dim); border-radius: 8px; padding: 10px 12px;
+}
+.api-diff-list { display: flex; flex-direction: column; gap: 10px; max-height: 320px; overflow-y: auto; }
+.api-diff-group { background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
+.api-diff-line { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; word-break: break-word; }
+.api-diff-line.add { color: var(--accent); }
+.api-diff-line.rem { color: #ff9b94; }
+.api-diff-line.mod { color: var(--warn); }
 .kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 12px; align-items: baseline; }
 .kv > :nth-child(odd) { color: var(--muted); }
 .kv strong { font-weight: 600; word-break: break-all; }
