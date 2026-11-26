@@ -29,6 +29,14 @@
       <button class="step" id="nextRig" title="Next rig (→)">›</button>
       <span id="dirty" class="dirty" hidden title="Changes not saved to the unit">● edited</span>
       <div class="save">
+        <div class="undo-group" role="group" aria-label="Undo and redo">
+          <button id="undoBtn" class="icon-btn" disabled title="Nothing to undo (⌘Z)" aria-label="Undo">↶</button>
+          <button id="redoBtn" class="icon-btn" disabled title="Nothing to redo (⇧⌘Z)" aria-label="Redo">↷</button>
+          <div class="pop-wrap">
+            <button id="historyBtn" class="icon-btn" title="Edit history" aria-label="Edit history">▾</button>
+            <div id="historyPop" class="popover history-pop" hidden></div>
+          </div>
+        </div>
         <button id="saveRig" title="Save over the loaded rig">Save</button>
         <button id="saveRigAs" title="Save as a new rig">Save as…</button>
         <div class="pop-wrap">

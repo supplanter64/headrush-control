@@ -17,7 +17,7 @@ const el = (tag, attrs = {}, ...kids) => {
   return n;
 };
 
-const S = { state: null, selected: null, block: null, controls: new Map(), edited: false, rigs: null, browse: null };
+const S = { state: null, selected: null, block: null, controls: new Map(), edited: false, rigs: null, browse: null, history: null };
 const post = async (url, body) => {
   const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
@@ -125,6 +125,93 @@ function positionMenu(menu, anchor) {
   menu.style.top = `${top}px`;
 }
 
+// ---- Undo / Redo & History Popover ------------------------------------------------------
+let historyBusy = false;
+
+function renderHistoryControls() {
+  const h = S.history;
+  const undoBtn = $('#undoBtn'), redoBtn = $('#redoBtn'), histBtn = $('#historyBtn');
+  if (!undoBtn || !redoBtn || !histBtn) return;
+  const canUndo = !historyBusy && !!h?.canUndo;
+  const canRedo = !historyBusy && !!h?.canRedo;
+  undoBtn.disabled = !canUndo;
+  redoBtn.disabled = !canRedo;
+  undoBtn.title = h?.undoLabel ? `Undo: ${h.undoLabel} (⌘Z)` : 'Nothing to undo (⌘Z)';
+  redoBtn.title = h?.redoLabel ? `Redo: ${h.redoLabel} (⇧⌘Z)` : 'Nothing to redo (⇧⌘Z)';
+  histBtn.classList.toggle('has-items', (h?.total ?? 0) > 0);
+  histBtn.title = h?.total ? `Edit history (${h.cursor}/${h.total})` : 'Edit history (empty)';
+  if (!$('#historyPop').hidden) renderHistoryPopover();
+}
+
+function renderHistoryPopover() {
+  const pop = $('#historyPop');
+  const h = S.history;
+  if (!h || !h.total) {
+    pop.replaceChildren(
+      el('div', { class: 'pop-head' }, el('span', { class: 'label' }, 'Edit history'), el('span', { class: 'pill' }, '0 steps')),
+      el('div', { class: 'pop-empty' }, 'No edits recorded yet for this rig. Tweak any parameter, block, routing, or hardware assignment to build undo history.'));
+    return;
+  }
+  const rows = [...h.items].reverse().map((item) => el('button', {
+    class: `hist-row ${item.current ? 'current' : ''} ${item.undone ? 'undone' : ''}`,
+    disabled: historyBusy || item.current ? '' : undefined,
+    onclick: () => jumpHistoryTo(item.index, item.label),
+  },
+    el('span', { class: 'hist-dot' }, item.current ? '●' : item.undone ? '○' : '·'),
+    el('span', { class: 'hist-label' }, item.label),
+    item.saved ? el('span', { class: 'pill ok' }, 'Saved') : null));
+  pop.replaceChildren(
+    el('div', { class: 'pop-head' },
+      el('span', { class: 'label' }, 'Edit history'),
+      el('span', { class: 'pill' }, `${h.cursor} / ${h.total}`)),
+    el('div', { class: 'hist-list' }, ...rows),
+    el('div', { class: 'pop-hint' }, 'Click any step to jump straight to that state (⌘Z Undo · ⇧⌘Z Redo).'));
+}
+
+async function runHistoryAction(endpoint, body, fallbackMsg) {
+  if (historyBusy) return;
+  historyBusy = true;
+  renderHistoryControls();
+  try {
+    const res = await post(endpoint, body ?? {});
+    if (res.history) S.history = res.history;
+    if (res.direction === 'undo') toast2(`Undid: ${res.label || fallbackMsg}`);
+    else if (res.direction === 'redo') toast2(`Redid: ${res.label || fallbackMsg}`);
+    await refresh();
+  } catch (e) {
+    toast(e.message);
+  } finally {
+    historyBusy = false;
+    renderHistoryControls();
+  }
+}
+
+const doUndo = () => { if (S.history?.canUndo) runHistoryAction('/api/history/undo', {}, 'last edit'); };
+const doRedo = () => { if (S.history?.canRedo) runHistoryAction('/api/history/redo', {}, 'edit'); };
+const jumpHistoryTo = (index, label) => {
+  $('#historyPop').hidden = true;
+  runHistoryAction('/api/history/jump', { index }, label);
+};
+
+$('#undoBtn').addEventListener('click', doUndo);
+$('#redoBtn').addEventListener('click', doRedo);
+$('#historyBtn').addEventListener('click', (e) => {
+  e.stopPropagation();
+  $('#rigColorPop').hidden = true;
+  document.querySelectorAll('.preset-menu').forEach((m) => { m.hidden = true; });
+  const pop = $('#historyPop');
+  const opening = pop.hidden;
+  if (opening) {
+    renderHistoryPopover();
+    pop.hidden = false;
+    if (window.innerWidth > 680) requestAnimationFrame(() => positionMenu(pop, $('#historyBtn')));
+    else { pop.style.position = ''; pop.style.left = ''; pop.style.right = ''; pop.style.top = ''; }
+  } else {
+    pop.hidden = true;
+  }
+});
+$('#historyPop').addEventListener('click', (e) => e.stopPropagation());
+
 $('#rigColorBtn').addEventListener('click', (e) => {
   e.stopPropagation();
   $('#rigMenu').hidden = true;
@@ -227,9 +314,11 @@ document.addEventListener('click', (e) => {
   if (!e.target.closest('.preset-wrap')) document.querySelectorAll('.preset-menu').forEach((m) => { m.hidden = true; });
   if (!e.target.closest('#rigColorBtn') && !e.target.closest('#rigColorPop')) $('#rigColorPop').hidden = true;
   if (!e.target.closest('#rigMenuBtn') && !e.target.closest('#rigMenu')) $('#rigMenu').hidden = true;
+  if (!e.target.closest('#historyBtn') && !e.target.closest('#historyPop')) $('#historyPop').hidden = true;
 });
 window.addEventListener('resize', () => {
   document.querySelectorAll('.preset-menu').forEach((m) => { m.hidden = true; });
+  $('#historyPop').hidden = true;
 });
 
 function setOn(slot, on) {
@@ -1074,6 +1163,11 @@ document.addEventListener('keydown', (e) => {
     return closeDrawer();
   }
   if (e.target.matches('input, select, textarea')) return;
+  if ((e.metaKey || e.ctrlKey) && !e.altKey) {
+    const k = e.key.toLowerCase();
+    if (k === 'z') { e.preventDefault(); if (e.shiftKey) doRedo(); else doUndo(); return; }
+    if (k === 'y' && !e.shiftKey) { e.preventDefault(); doRedo(); return; }
+  }
   if (e.key === 'ArrowLeft') step(-1);
   if (e.key === 'ArrowRight') step(1);
 });
@@ -1260,6 +1354,7 @@ function connect() {
   es.addEventListener('change', (e) => onChange(JSON.parse(e.data)));
   es.addEventListener('structure', refreshSoon);
   es.addEventListener('edited', (e) => { S.edited = JSON.parse(e.data).edited; if (S.state) renderHeader(); });
+  es.addEventListener('history', (e) => { S.history = JSON.parse(e.data); renderHistoryControls(); });
   es.addEventListener('units', (e) => {
     discoveredUnits = JSON.parse(e.data);
     connPanel.onUnitsEvent(discoveredUnits);
