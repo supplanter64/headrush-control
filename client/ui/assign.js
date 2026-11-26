@@ -29,6 +29,25 @@ const COLOURS = {
 export function createAssignController({ container, presetCache, modal, toast, onClose }) {
   const st = { open: false, tab: 'fs', bank: 'all', pedal: 1, data: null, extAmp: null, midi: null, sceneTab: Array(12).fill(1) };
   let reloadTimer = null;
+  let pendingRefresh = false;
+  let lastLocalSave = 0;
+
+  const isInteracting = () => {
+    if (container.classList.contains('is-dragging')) return true;
+    const a = document.activeElement;
+    return !!(a && container.contains(a) && a.matches('input, select, textarea'));
+  };
+
+  container.addEventListener('focusout', () => {
+    if (st.open && pendingRefresh) {
+      setTimeout(() => {
+        if (st.open && pendingRefresh && !isInteracting()) {
+          pendingRefresh = false;
+          load().catch(() => {});
+        }
+      }, 150);
+    }
+  });
 
   async function load() {
     const [r, ea, md] = await Promise.all([
@@ -40,7 +59,10 @@ export function createAssignController({ container, presetCache, modal, toast, o
     st.data = await r.json();
     st.extAmp = ea;
     st.midi = md;
-    if (st.open) render();
+    if (st.open) {
+      if (isInteracting()) { pendingRefresh = true; return; }
+      render();
+    }
   }
 
   async function open(tab = st.tab) {
@@ -56,6 +78,7 @@ export function createAssignController({ container, presetCache, modal, toast, o
   }
 
   async function saveFs(n, props, createState2 = false) {
+    lastLocalSave = performance.now();
     try {
       const updated = await post('/api/assign/footswitch', { n, props, createState2 });
       if (st.data) st.data.switches[n - 1] = updated;
@@ -64,6 +87,7 @@ export function createAssignController({ container, presetCache, modal, toast, o
   }
 
   async function savePedal(num, props) {
+    lastLocalSave = performance.now();
     try {
       const updated = await post('/api/assign/pedal', { pedal: num, props });
       if (st.data) st.data.pedals[num - 1] = updated;
@@ -78,6 +102,7 @@ export function createAssignController({ container, presetCache, modal, toast, o
 
   async function swapFs(from, to) {
     if (from === to) return;
+    lastLocalSave = performance.now();
     // Keep selected scene state tab paired with the moved switch.
     const tmpTab = st.sceneTab[from - 1];
     st.sceneTab[from - 1] = st.sceneTab[to - 1];
@@ -172,6 +197,7 @@ export function createAssignController({ container, presetCache, modal, toast, o
   }
 
   async function saveExtAmp(body) {
+    lastLocalSave = performance.now();
     try {
       st.extAmp = await post('/api/extamp', body);
       if (st.open) render();
@@ -179,6 +205,7 @@ export function createAssignController({ container, presetCache, modal, toast, o
   }
 
   async function saveMidi(body, okMsg) {
+    lastLocalSave = performance.now();
     try {
       st.midi = await post('/api/midi', body);
       if (okMsg) toast(okMsg, true);
@@ -527,14 +554,63 @@ export function createAssignController({ container, presetCache, modal, toast, o
       el('div', { class: 'pedal-slots' }, ...rows));
   }
 
+  function patchCardLed(n) {
+    const sw = st.data?.switches?.[n - 1];
+    if (!sw) return;
+    const card = container.querySelector(`.fs-card[data-fs="${n}"]`);
+    if (!card) return;
+    const lit = sw.modeName === 'scene' ? sw.active : sw.on;
+    card.classList.toggle('lit', !!lit);
+    const pill = card.querySelector('.fs-card-head .pill');
+    if (pill) {
+      pill.className = `pill ${lit ? 'ok' : ''}`;
+      pill.textContent = sw.modeName === 'scene'
+        ? (sw.active ? `Active · S${sw.state + 1}` : 'Scene')
+        : (sw.on ? 'On' : 'Off');
+    }
+  }
+
+  function refreshSoon() {
+    if (!st.open) return;
+    if (performance.now() - lastLocalSave < 600) return;
+    if (isInteracting()) { pendingRefresh = true; return; }
+    clearTimeout(reloadTimer);
+    reloadTimer = setTimeout(() => {
+      if (!st.open) return;
+      if (isInteracting()) { pendingRefresh = true; return; }
+      load().catch(() => {});
+    }, 250);
+  }
+
+  function onFootSwitchChange(prop, value) {
+    if (!st.open) return;
+    // Live LED / press / scene-state pulses (including Tap Tempo LED blinking every beat!)
+    // must NEVER rebuild the DOM or collapse open dropdowns/inputs — patch in place instead.
+    const led = /^(FootSwitchOn|SceneActive|SceneState)(\d+)$/.exec(prop);
+    if (led) {
+      const n = Number(led[2]);
+      const sw = st.data?.switches?.[n - 1];
+      if (sw) {
+        if (led[1] === 'FootSwitchOn') sw.on = !!value;
+        else if (led[1] === 'SceneActive') sw.active = !!value;
+        else if (led[1] === 'SceneState') sw.state = value;
+        patchCardLed(n);
+      }
+      return;
+    }
+    if (/^(FootswitchHeld\d+|ModuleList\d+|LastScene|LastSceneState|MetronomeColour)$/.test(prop)) return;
+    if (/^ExtAmp(Tip|Ring|Both)$/.test(prop)) {
+      if (st.tab === 'midi') refreshSoon();
+      return;
+    }
+    refreshSoon();
+  }
+
   return {
     get isOpen() { return st.open; },
     open,
     close,
-    refreshSoon() {
-      if (!st.open) return;
-      clearTimeout(reloadTimer);
-      reloadTimer = setTimeout(() => load().catch(() => {}), 200);
-    },
+    refreshSoon,
+    onFootSwitchChange,
   };
 }

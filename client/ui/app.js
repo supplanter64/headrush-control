@@ -971,7 +971,7 @@ function onChange({ path, prop, value }) {
   }
   if (path === '/Evil/Engine/Patch/Chain' && (prop.startsWith('ModuleType') || prop === 'Routing')) return refreshSoon();
   if (path === '/Evil/Engine/FootSwitch') {
-    assignCtrl.refreshSoon();
+    assignCtrl.onFootSwitchChange(prop, value);
     if (/^(Module|ModeNew)\d+$/.test(prop)) return refreshSoon();
     return;
   }
@@ -980,7 +980,11 @@ function onChange({ path, prop, value }) {
     if (path === '/Evil/Engine/Settings/Midi') assignCtrl.refreshSoon();
     return;
   }
-  if (path === '/Evil/Engine/Pedal1' || path === '/Evil/Engine/Pedal2' || path === '/Evil/Engine/MIDIOutCtrl' || (path === '/Evil/Engine/Patch/Rig' && (prop === 'ExtAmp' || prop === 'MIDIOut'))) {
+  if (path === '/Evil/Engine/Pedal1' || path === '/Evil/Engine/Pedal2') {
+    if (!/^ModuleList\d+$/.test(prop)) assignCtrl.refreshSoon();
+    return;
+  }
+  if (path === '/Evil/Engine/MIDIOutCtrl' || (path === '/Evil/Engine/Patch/Rig' && (prop === 'ExtAmp' || prop === 'MIDIOut'))) {
     assignCtrl.refreshSoon();
     return;
   }

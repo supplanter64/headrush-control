@@ -30,12 +30,32 @@ const TABS = [
 export function createSettingsController({ container, toast, onClose }) {
   const st = { open: false, tab: 'audio', data: null };
   let reloadTimer = null;
+  let pendingRefresh = false;
+
+  const isInteracting = () => {
+    const a = document.activeElement;
+    return !!(a && container.contains(a) && a.matches('input, select, textarea'));
+  };
+
+  container.addEventListener('focusout', () => {
+    if (st.open && pendingRefresh) {
+      setTimeout(() => {
+        if (st.open && pendingRefresh && !isInteracting()) {
+          pendingRefresh = false;
+          load().catch(() => {});
+        }
+      }, 150);
+    }
+  });
 
   async function load() {
     const r = await fetch('/api/settings');
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? 'could not read global settings');
     st.data = await r.json();
-    if (st.open) render();
+    if (st.open) {
+      if (isInteracting()) { pendingRefresh = true; return; }
+      render();
+    }
   }
 
   async function open(tab = st.tab) {
@@ -166,8 +186,13 @@ export function createSettingsController({ container, toast, onClose }) {
     close,
     refreshSoon() {
       if (!st.open) return;
+      if (isInteracting()) { pendingRefresh = true; return; }
       clearTimeout(reloadTimer);
-      reloadTimer = setTimeout(() => load().catch(() => {}), 200);
+      reloadTimer = setTimeout(() => {
+        if (!st.open) return;
+        if (isInteracting()) { pendingRefresh = true; return; }
+        load().catch(() => {});
+      }, 250);
     },
   };
 }

@@ -187,8 +187,23 @@ function onChange({ path, prop, value }) {
     const m = /^(FootSwitchOn|SceneActive|SceneState|FootSwitchText|FootSwitchColour|ModeNew|Module)(\d+)$/.exec(prop);
     if (!m) return;
     if (['FootSwitchOn', 'SceneActive', 'SceneState'].includes(m[1])) {
-      const f = S.switches[+m[2] - 1];
-      if (f) { f[{ FootSwitchOn: 'on', SceneActive: 'active', SceneState: 'state' }[m[1]]] = m[1] === 'SceneState' ? value : !!value; renderSwitches(); }
+      const n = +m[2];
+      const f = S.switches[n - 1];
+      if (!f) return;
+      f[{ FootSwitchOn: 'on', SceneActive: 'active', SceneState: 'state' }[m[1]]] = m[1] === 'SceneState' ? value : !!value;
+      // Patch the existing button in place so Tap Tempo LED flashes never replace DOM nodes mid-tap.
+      const btn = $(`#switches .fs[data-n="${n}"]`);
+      if (!btn) return;
+      const lit = f.mode === 'scene' ? f.active : f.on;
+      btn.classList.toggle('lit', !!lit);
+      btn.setAttribute('aria-pressed', String(!!lit));
+      let stEl = btn.querySelector('.fs-state');
+      if (f.mode === 'scene' && f.active && f.states > 1) {
+        if (!stEl) { stEl = el('span', { class: 'fs-state' }); btn.insertBefore(stEl, btn.querySelector('.fs-text')); }
+        stEl.textContent = `State ${(f.state ?? 0) + 1}`;
+      } else if (stEl) {
+        stEl.remove();
+      }
     } else fsT = soon(loadSwitches, fsT);
     return;
   }
