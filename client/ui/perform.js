@@ -1,5 +1,5 @@
 // Performance view: big rig name, prev/next, dynamic 6/8/10 footswitches (with Bank A/B on Core), and tuner.
-import { initConnectionPanel, initTempoPanel, initDrumsPanel, initGlobalEqPanel, initMicPanel } from './tools.js';
+import { initConnectionPanel, initTempoPanel, initDrumsPanel, initGlobalEqPanel, initMicPanel, cycleTheme, onThemeChange } from './tools.js';
 import { initPerformControls } from './controls-modal.js';
 const $ = (s) => document.querySelector(s);
 const el = (tag, attrs = {}, ...kids) => {
@@ -244,6 +244,16 @@ $('#prevRig').addEventListener('click', () => step(-1));
 $('#nextRig').addEventListener('click', () => step(1));
 $('#tunerBtn').addEventListener('click', () => setTuner(true));
 $('#tunerClose').addEventListener('click', () => setTuner(false));
+const THEME_ICONS = { dark: '◐', contrast: '◑', sunlight: '☀' };
+const THEME_NAMES = { dark: 'Dark', contrast: 'High Contrast', sunlight: 'Sunlight' };
+onThemeChange((t) => {
+  const b = $('#themeBtn');
+  if (b) { b.textContent = THEME_ICONS[t] ?? '◐'; b.title = `Theme: ${THEME_NAMES[t] ?? t} (click to switch)`; }
+});
+$('#themeBtn')?.addEventListener('click', () => {
+  const next = cycleTheme();
+  toast(`Theme: ${THEME_NAMES[next] ?? next}`, true);
+});
 
 initPerformControls({
   button: $('#ctrlBtn'),
