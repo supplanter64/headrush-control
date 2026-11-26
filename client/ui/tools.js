@@ -70,16 +70,49 @@ export function initConnectionPanel({ button, toast, defaultQr = 'perform' }) {
   const pop = el('div', { class: 'popover conn-pop', hidden: '' });
   wrap.append(pop);
 
+  // 1-click header Unit Switcher: shown automatically next to the Live button whenever 2+ units are online.
+  const switcher = el('div', {
+    id: 'unitSwitcher',
+    class: 'seg unit-switch',
+    role: 'group',
+    'aria-label': 'Switch HeadRush unit',
+    hidden: '',
+  });
+  wrap.parentElement?.insertBefore(switcher, wrap);
+
   let status = null;
-  let discovered = null;
+  let discovered = [];
   let scanning = false;
   let switching = false;
   let qrMode = defaultQr; // 'perform' | 'edit'
   let manualDraft = '';
 
+  const isUnitActive = (u, unit) => !!(unit?.host && (unit.host === u.host || unit.hostName === u.hostName));
+
+  function renderSwitcher() {
+    if (!Array.isArray(discovered) || discovered.length < 2) {
+      switcher.hidden = true;
+      return;
+    }
+    const unit = status?.unit;
+    switcher.hidden = false;
+    switcher.replaceChildren(...discovered.map((u) => {
+      const target = u.hostName || u.host;
+      const active = isUnitActive(u, unit);
+      return el('button', {
+        type: 'button',
+        class: active ? 'active' : '',
+        disabled: switching ? '' : undefined,
+        title: `Switch to ${u.modelName || target} (${u.host})`,
+        'aria-pressed': active ? 'true' : 'false',
+        onclick: () => { if (!active && !switching) setHost(target); },
+      }, u.shortName || target);
+    }));
+  }
+
   const shortHost = (d) => {
     if (!d?.host) return '';
-    return d.hostName && d.hostName !== d.host ? d.hostName.replace(/\.local$/, '') : d.host;
+    return (d.hostName || d.host).replace(/\.local$/, '');
   };
 
   function updateButton(d) {
@@ -99,17 +132,21 @@ export function initConnectionPanel({ button, toast, defaultQr = 'perform' }) {
       const r = await fetch('/api/status');
       if (!r.ok) return;
       status = await r.json();
+      if (Array.isArray(status.units) && status.units.length) discovered = status.units;
       if (!manualDraft && status.unit.mode === 'manual' && status.unit.host) manualDraft = status.unit.host;
       updateButton(status.unit);
+      renderSwitcher();
       if (!pop.hidden) render();
     } catch {}
   }
 
   async function setHost(host) {
     switching = true;
+    renderSwitcher();
     render();
     try {
       status = await post('/api/host', { host });
+      if (Array.isArray(status.units) && status.units.length) discovered = status.units;
       manualDraft = status.unit.mode === 'manual' ? (status.unit.host ?? '') : '';
       updateButton(status.unit);
       if (status.unit.connected) toast?.(`Connected to ${status.unit.hostName || status.unit.host}`, true);
@@ -118,6 +155,7 @@ export function initConnectionPanel({ button, toast, defaultQr = 'perform' }) {
       toast?.(e.message);
     } finally {
       switching = false;
+      renderSwitcher();
       render();
     }
   }
@@ -128,6 +166,7 @@ export function initConnectionPanel({ button, toast, defaultQr = 'perform' }) {
     try {
       const r = await post('/api/discover', {});
       discovered = r.units ?? [];
+      renderSwitcher();
       if (!discovered.length) toast?.('No HeadRush units answered mDNS scan');
     } catch (e) {
       toast?.(e.message);
@@ -279,8 +318,8 @@ export function initConnectionPanel({ button, toast, defaultQr = 'perform' }) {
 
     const quickChips = (discovered?.length ? discovered : (unit.candidates ?? []).map((c) => ({ hostName: c, host: c }))).map((u) => {
       const target = u.hostName || u.host;
-      const label = u.product ? `${u.product} (${u.host})` : target;
-      const active = unit.host && (unit.host === u.host || unit.hostName === u.hostName);
+      const label = u.shortName ? `${u.shortName} (${u.host})` : u.product ? `${u.product} (${u.host})` : target;
+      const active = isUnitActive(u, unit);
       return el('button', {
         class: `chip ${active ? 'active' : ''}`,
         disabled: switching ? '' : undefined,
@@ -371,8 +410,14 @@ export function initConnectionPanel({ button, toast, defaultQr = 'perform' }) {
   return {
     onDeviceEvent(d) {
       updateButton(d);
-      if (status) { status.unit = { ...status.unit, ...d }; if (!pop.hidden) render(); }
+      if (status) { status.unit = { ...status.unit, ...d }; renderSwitcher(); if (!pop.hidden) render(); }
       if (d.connected) refreshStatus();
+    },
+    onUnitsEvent(units) {
+      if (!Array.isArray(units)) return;
+      discovered = units;
+      renderSwitcher();
+      if (!pop.hidden) render();
     },
     refreshStatus,
   };

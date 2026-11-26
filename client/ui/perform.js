@@ -231,6 +231,7 @@ function connect() {
   const es = new EventSource('/events');
   es.addEventListener('change', (e) => onChange(JSON.parse(e.data)));
   es.addEventListener('edited', (e) => { S.edited = JSON.parse(e.data).edited; renderRig(); });
+  es.addEventListener('units', (e) => connPanel.onUnitsEvent(JSON.parse(e.data)));
   es.addEventListener('device', (e) => {
     const d = JSON.parse(e.data);
     connPanel.onDeviceEvent(d);

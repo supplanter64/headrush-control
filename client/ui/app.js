@@ -1207,15 +1207,30 @@ $('#assignBtn').addEventListener('click', () => {
   }
 });
 
+let lastDeviceHost = null;
 function connect() {
   const es = new EventSource('/events');
   es.addEventListener('change', (e) => onChange(JSON.parse(e.data)));
   es.addEventListener('structure', refreshSoon);
   es.addEventListener('edited', (e) => { S.edited = JSON.parse(e.data).edited; if (S.state) renderHeader(); });
+  es.addEventListener('units', (e) => connPanel.onUnitsEvent(JSON.parse(e.data)));
   es.addEventListener('device', (e) => {
     const d = JSON.parse(e.data);
     connPanel.onDeviceEvent(d);
-    if (d.connected) { refresh(); loadRigs(); drumsPanel.reload(); eqPanel.reload(); micPanel.reload(); }
+    if (d.connected) {
+      const switched = lastDeviceHost && d.host && d.host !== lastDeviceHost;
+      lastDeviceHost = d.host || lastDeviceHost;
+      if (switched) {
+        S.selected = null;
+        S.block = null;
+        S.browse = null;
+        presetCache.clear();
+        if (!assignCtrl.isOpen && !settingsCtrl.isOpen && !setlistMgr.isOpen) {
+          $('#editor').replaceChildren(el('div', { class: 'empty' }, 'Select a block in the chain to edit it.'));
+        }
+      }
+      refresh(); loadRigs(); drumsPanel.reload(); eqPanel.reload(); micPanel.reload();
+    }
   });
   es.onerror = () => { $('#conn').className = 'conn off'; $('#connText').textContent = 'Bridge offline'; };
 }
