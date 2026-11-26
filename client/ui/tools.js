@@ -1,0 +1,539 @@
+// Shared interactive panels for both Editor and Performance views:
+//  - Connection status & unit host switcher + LAN QR code for phones/iPads
+//  - Interactive Tempo & Tap Tempo popover
+//  - Drum Machine control panel
+import { qrSvg } from './qr.js';
+
+const el = (tag, attrs = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') n.className = v;
+    else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+    else if (v !== undefined && v !== null) n.setAttribute(k, v);
+  }
+  for (const k of kids) if (k !== null && k !== undefined && k !== false) n.append(k);
+  return n;
+};
+
+const post = async (url, body) => {
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error ?? `${url} failed (${r.status})`);
+  return j;
+};
+
+// Track open popovers so only one stays open at a time and clicking outside / Escape closes them.
+const popovers = new Set();
+function registerPopover(pop, anchor, onOpen) {
+  popovers.add(pop);
+  anchor.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const opening = pop.hidden;
+    for (const p of popovers) p.hidden = true;
+    if (opening) { pop.hidden = false; onOpen?.(); }
+  });
+  pop.addEventListener('click', (e) => e.stopPropagation());
+}
+document.addEventListener('click', () => { for (const p of popovers) p.hidden = true; });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') for (const p of popovers) p.hidden = true; });
+
+// ---- 1 & 2. Connection status, host switcher & LAN QR -----------------------------------
+export function initConnectionPanel({ button, toast, defaultQr = 'perform' }) {
+  const wrap = button.parentElement;
+  const pop = el('div', { class: 'popover conn-pop', hidden: '' });
+  wrap.append(pop);
+
+  let status = null;
+  let discovered = null;
+  let scanning = false;
+  let switching = false;
+  let qrMode = defaultQr; // 'perform' | 'edit'
+  let manualDraft = '';
+
+  const shortHost = (d) => {
+    if (!d?.host) return '';
+    return d.hostName && d.hostName !== d.host ? d.hostName.replace(/\.local$/, '') : d.host;
+  };
+
+  function updateButton(d) {
+    if (!d) return;
+    button.className = `conn ${d.connected ? 'on' : 'off'}`;
+    const hostTag = shortHost(d);
+    const label = d.connected ? (hostTag ? `Live · ${hostTag}` : 'Live') : 'Unit offline';
+    const textEl = button.querySelector('#connText');
+    if (textEl) textEl.textContent = label;
+    button.title = d.host
+      ? `${d.hostName && d.hostName !== d.host ? `${d.hostName} (${d.host})` : d.host} · click for unit & LAN settings`
+      : 'Click for unit & LAN settings';
+  }
+
+  async function refreshStatus() {
+    try {
+      const r = await fetch('/api/status');
+      if (!r.ok) return;
+      status = await r.json();
+      if (!manualDraft && status.unit.mode === 'manual' && status.unit.host) manualDraft = status.unit.host;
+      updateButton(status.unit);
+      if (!pop.hidden) render();
+    } catch {}
+  }
+
+  async function setHost(host) {
+    switching = true;
+    render();
+    try {
+      status = await post('/api/host', { host });
+      manualDraft = status.unit.mode === 'manual' ? (status.unit.host ?? '') : '';
+      updateButton(status.unit);
+      if (status.unit.connected) toast?.(`Connected to ${status.unit.hostName || status.unit.host}`, true);
+      else toast?.(status.unit.lastError || `Connecting to ${host || 'auto-discovered unit'}…`);
+    } catch (e) {
+      toast?.(e.message);
+    } finally {
+      switching = false;
+      render();
+    }
+  }
+
+  async function scan() {
+    scanning = true;
+    render();
+    try {
+      const r = await post('/api/discover', {});
+      discovered = r.units ?? [];
+      if (!discovered.length) toast?.('No HeadRush units answered mDNS scan');
+    } catch (e) {
+      toast?.(e.message);
+    } finally {
+      scanning = false;
+      render();
+    }
+  }
+
+  function render() {
+    if (!status) {
+      pop.replaceChildren(el('div', { class: 'pop-empty' }, 'Loading bridge status…'));
+      return;
+    }
+    const { unit, bridge } = status;
+    const modeLabel = unit.mode === 'auto' ? 'Auto (mDNS)' : 'Manual';
+    const hostDetail = unit.host
+      ? (unit.hostName && unit.hostName !== unit.host ? `${unit.hostName} (${unit.host})` : unit.host)
+      : 'Searching…';
+
+    const input = el('input', {
+      type: 'text',
+      placeholder: 'headrushflexprime.local or IP',
+      autocomplete: 'off',
+      spellcheck: 'false',
+    });
+    input.value = manualDraft;
+    input.addEventListener('input', () => { manualDraft = input.value; });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && input.value.trim()) setHost(input.value.trim()); });
+
+    const quickChips = (discovered?.length ? discovered : (unit.candidates ?? []).map((c) => ({ hostName: c, host: c }))).map((u) => {
+      const target = u.hostName || u.host;
+      const label = u.product ? `${u.product} (${u.host})` : target;
+      const active = unit.host && (unit.host === u.host || unit.hostName === u.hostName);
+      return el('button', {
+        class: `chip ${active ? 'active' : ''}`,
+        disabled: switching ? '' : undefined,
+        onclick: () => setHost(target),
+      }, label);
+    });
+
+    const unitSection = el('div', { class: 'pop-section' },
+      el('div', { class: 'pop-head' },
+        el('span', { class: 'label' }, 'Unit connection'),
+        el('span', { class: `pill ${unit.connected ? 'ok' : 'err'}` }, unit.connected ? 'Live' : 'Offline')),
+      el('div', { class: 'kv' },
+        el('span', {}, 'Target'), el('strong', {}, hostDetail),
+        el('span', {}, 'Mode'), el('span', {}, modeLabel),
+        unit.product ? el('span', {}, 'Device') : null, unit.product ? el('span', {}, unit.product) : null,
+        typeof unit.cpu === 'number' ? el('span', {}, 'DSP load') : null, typeof unit.cpu === 'number' ? el('span', {}, `${unit.cpu}%`) : null),
+      unit.lastError && !unit.connected ? el('div', { class: 'pop-err' }, unit.lastError) : null,
+      el('div', { class: 'host-row' },
+        input,
+        el('button', {
+          class: 'primary',
+          disabled: switching ? '' : undefined,
+          onclick: () => setHost(input.value.trim()),
+        }, switching ? '…' : 'Connect')),
+      el('div', { class: 'chip-row' },
+        el('button', {
+          class: `chip ${unit.mode === 'auto' ? 'active' : ''}`,
+          disabled: switching ? '' : undefined,
+          onclick: () => setHost(''),
+        }, 'Auto-discover'),
+        el('button', {
+          class: 'chip',
+          disabled: scanning ? '' : undefined,
+          onclick: scan,
+        }, scanning ? 'Scanning…' : 'Scan LAN'),
+        ...quickChips));
+
+    // LAN / QR section
+    const qrList = qrMode === 'perform' ? bridge.performUrls : bridge.urls;
+    const primaryUrl = qrList?.[0] ?? null;
+    let lanBody;
+    if (!bridge.lanEnabled) {
+      lanBody = el('div', { class: 'pop-note' },
+        'Bridge is listening on localhost only. Start with ',
+        el('code', {}, 'BIND=0.0.0.0 node client/server.mjs'),
+        ' to open on a phone or iPad.');
+    } else if (!primaryUrl) {
+      lanBody = el('div', { class: 'pop-note' }, 'No LAN IPv4 address detected.');
+    } else {
+      const qrBox = el('div', { class: 'qr-box' });
+      try { qrBox.innerHTML = qrSvg(primaryUrl); } catch { qrBox.textContent = primaryUrl; }
+      const copyBtn = el('button', {
+        class: 'chip',
+        onclick: async () => {
+          try { await navigator.clipboard.writeText(primaryUrl); toast?.('Copied LAN URL', true); }
+          catch { toast?.(primaryUrl, true); }
+        },
+      }, 'Copy URL');
+      lanBody = el('div', { class: 'lan-grid' },
+        qrBox,
+        el('div', { class: 'lan-info' },
+          el('div', { class: 'seg' },
+            el('button', { class: qrMode === 'perform' ? 'active' : '', onclick: () => { qrMode = 'perform'; render(); } }, 'Perform'),
+            el('button', { class: qrMode === 'edit' ? 'active' : '', onclick: () => { qrMode = 'edit'; render(); } }, 'Editor')),
+          el('a', { class: 'lan-url', href: primaryUrl, target: '_blank', rel: 'noopener' }, primaryUrl),
+          copyBtn,
+          el('div', { class: 'pop-hint' }, 'Scan with a phone or iPad on the same Wi-Fi.')));
+    }
+
+    const lanSection = el('div', { class: 'pop-section' },
+      el('div', { class: 'pop-head' },
+        el('span', { class: 'label' }, 'Phone & iPad (LAN)'),
+        el('span', { class: `pill ${bridge.lanEnabled && primaryUrl ? 'ok' : ''}` }, bridge.lanEnabled ? `:${bridge.port}` : 'Local only')),
+      lanBody);
+
+    pop.replaceChildren(unitSection, lanSection);
+  }
+
+  registerPopover(pop, button, refreshStatus);
+  refreshStatus();
+
+  return {
+    onDeviceEvent(d) {
+      updateButton(d);
+      if (status) { status.unit = { ...status.unit, ...d }; if (!pop.hidden) render(); }
+      if (d.connected) refreshStatus();
+    },
+    refreshStatus,
+  };
+}
+
+// ---- 3a. Interactive Tempo & Tap Tempo --------------------------------------------------
+export function initTempoPanel({ button, getBpm, toast }) {
+  const wrap = button.parentElement;
+  const pop = el('div', { class: 'popover tempo-pop', hidden: '' });
+  wrap.append(pop);
+
+  let taps = [];
+  let bpmInput = null;
+  let tapInfo = null;
+
+  async function sendBpm(bpm) {
+    const clamped = Math.min(240, Math.max(30, Math.round(bpm * 10) / 10));
+    try {
+      await post('/api/set', { path: '/Evil/Engine/Tempo', props: { Tempo: clamped }, real: true });
+      if (bpmInput) bpmInput.value = clamped.toFixed(1);
+    } catch (e) { toast?.(e.message); }
+  }
+
+  function onTap() {
+    const now = performance.now();
+    if (taps.length && now - taps[taps.length - 1] > 2500) taps = [];
+    taps.push(now);
+    if (taps.length > 5) taps.shift();
+    if (taps.length >= 2) {
+      let sum = 0;
+      for (let i = 1; i < taps.length; i++) sum += taps[i] - taps[i - 1];
+      const bpm = 60000 / (sum / (taps.length - 1));
+      if (tapInfo) tapInfo.textContent = `${bpm.toFixed(1)} BPM (${taps.length} taps)`;
+      sendBpm(bpm);
+    } else if (tapInfo) {
+      tapInfo.textContent = 'Tap again…';
+    }
+  }
+
+  function render() {
+    const cur = getBpm() ?? 120;
+    bpmInput = el('input', { type: 'number', min: '30', max: '240', step: '0.5', value: cur.toFixed(1) });
+    bpmInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { const v = parseFloat(bpmInput.value); if (Number.isFinite(v)) sendBpm(v); }
+    });
+    tapInfo = el('div', { class: 'pop-hint' }, 'Tap repeatedly or type a BPM (30–240)');
+
+    pop.replaceChildren(
+      el('div', { class: 'pop-head' }, el('span', { class: 'label' }, 'Tempo')),
+      el('button', { class: 'tap-btn', onclick: onTap }, 'TAP TEMPO'),
+      tapInfo,
+      el('div', { class: 'bpm-row' },
+        el('button', { class: 'chip', onclick: () => sendBpm((parseFloat(bpmInput.value) || cur) - 1) }, '−1'),
+        bpmInput,
+        el('button', { class: 'chip', onclick: () => sendBpm((parseFloat(bpmInput.value) || cur) + 1) }, '+1'),
+        el('button', { class: 'primary', onclick: () => { const v = parseFloat(bpmInput.value); if (Number.isFinite(v)) sendBpm(v); } }, 'Set')));
+  }
+
+  registerPopover(pop, button, () => { taps = []; render(); });
+  return {
+    syncBpm(bpm) {
+      if (!pop.hidden && bpmInput && document.activeElement !== bpmInput && Number.isFinite(bpm)) {
+        bpmInput.value = bpm.toFixed(1);
+      }
+    },
+  };
+}
+
+// ---- 3b. Drum Machine Panel -------------------------------------------------------------
+export function initDrumsPanel({ button, toast }) {
+  const wrap = button.parentElement;
+  const pop = el('div', { class: 'popover drums-pop', hidden: '' });
+  wrap.append(pop);
+
+  let d = null;
+  let reloadTimer = null;
+
+  const updateBtn = () => {
+    button.classList.toggle('playing', !!d?.playing);
+    button.classList.toggle('muted', !!d?.playing && !!d?.muted);
+  };
+
+  async function load() {
+    try {
+      const r = await fetch('/api/drums');
+      if (!r.ok) return;
+      d = await r.json();
+      updateBtn();
+      if (!pop.hidden) render();
+    } catch {}
+  }
+
+  async function send(body) {
+    try {
+      d = await post('/api/drums', body);
+      updateBtn();
+      if (!pop.hidden) render();
+    } catch (e) { toast?.(e.message); }
+  }
+
+  function render() {
+    if (!d) {
+      pop.replaceChildren(el('div', { class: 'pop-empty' }, 'Drum machine unavailable (unit offline).'));
+      return;
+    }
+    const beatText = d.playing && d.bar >= 0
+      ? `Bar ${d.bar + 1}${d.barCount ? `/${d.barCount}` : ''} · Beat ${d.beat + 1}${d.beatCount ? `/${d.beatCount}` : ''}`
+      : (d.playing ? 'Playing' : 'Stopped');
+
+    const styleSel = el('select', { onchange: () => send({ props: { StyleList: +styleSel.value } }) },
+      ...d.styles.map((s, i) => el('option', { value: String(i) }, s)));
+    styleSel.value = String(d.style);
+
+    const variSel = el('select', { onchange: () => send({ props: { StyleVari: variSel.value } }) },
+      ...d.variations.map((v) => el('option', { value: v }, v)));
+    variSel.value = d.variation;
+
+    const kitSel = el('select', { onchange: () => send({ props: { Kit: kitSel.value } }) },
+      ...d.kits.map((k) => el('option', { value: k }, k)));
+    kitSel.value = d.kit;
+
+    const slider = (label, key, val, fmtVal) => {
+      const out = el('span', { class: 'sl-val' }, fmtVal(val));
+      const inp = el('input', { type: 'range', min: '0', max: '1', step: '0.01', value: String(val) });
+      inp.addEventListener('input', () => { out.textContent = fmtVal(+inp.value); });
+      inp.addEventListener('change', () => send({ props: { [key]: +inp.value } }));
+      return el('label', { class: 'sl-row' }, el('span', { class: 'label' }, label), inp, out);
+    };
+
+    const flag = (label, key, val) => el('button', {
+      class: `chip ${val ? 'active' : ''}`,
+      onclick: () => send({ props: { [key]: !val } }),
+    }, label);
+
+    pop.replaceChildren(
+      el('div', { class: 'pop-head' },
+        el('span', { class: 'label' }, 'Drum Machine'),
+        el('span', { class: `pill ${d.playing ? 'ok' : ''}` }, beatText)),
+      el('div', { class: 'drum-transport' },
+        el('button', { class: d.playing ? 'primary' : '', onclick: () => send({ action: 'togglePlay' }) }, d.playing ? 'Stop' : 'Play'),
+        el('button', { class: d.muted ? 'active' : '', onclick: () => send({ action: 'toggleMute' }) }, d.muted ? 'Unmute' : 'Mute'),
+        el('button', { class: d.fillEngaged ? 'active' : '', onclick: () => send({ action: 'playFill' }) }, 'Fill'),
+        el('button', { onclick: () => send({ action: 'playBridge' }) }, 'Bridge'),
+        el('button', { onclick: () => send({ action: 'playOutro' }) }, 'Outro'),
+        el('button', { onclick: () => send({ action: 'playAccent' }) }, 'Accent')),
+      el('div', { class: 'drum-selects' },
+        el('label', {}, el('span', { class: 'label' }, 'Style'), styleSel),
+        el('label', {}, el('span', { class: 'label' }, 'Pattern'), variSel),
+        el('label', {}, el('span', { class: 'label' }, 'Kit'), kitSel)),
+      slider('Volume', 'Vol', d.vol ?? 0.7, (v) => `${Math.round(v * 100)}%`),
+      slider('Intensity', 'Intensity', d.intensity ?? 0.5, (v) => `${Math.round(v * 200 - 100)}%`),
+      el('div', { class: 'chip-row' },
+        flag('Auto tempo', 'AutoTempo', d.autoTempo),
+        flag('Count-in', 'CountIn', d.countIn),
+        flag('Auto fill', 'AutoFill', d.autoFill)));
+  }
+
+  registerPopover(pop, button, load);
+  load();
+
+  return {
+    reload: load,
+    onChange(prop, value) {
+      if (!d) { clearTimeout(reloadTimer); reloadTimer = setTimeout(load, 200); return; }
+      const direct = { isPlaying: 'playing', isMuted: 'muted', isFillEngaged: 'fillEngaged',
+        currentBar: 'bar', currentBeat: 'beat', barCount: 'barCount', beatCount: 'beatCount',
+        Vol: 'vol', Intensity: 'intensity', AutoTempo: 'autoTempo', CountIn: 'countIn', AutoFill: 'autoFill' };
+      if (prop in direct) {
+        d[direct[prop]] = prop.startsWith('is') || ['AutoTempo', 'CountIn', 'AutoFill'].includes(prop) ? !!value : value;
+        updateBtn();
+        if (!pop.hidden) render();
+      } else {
+        clearTimeout(reloadTimer);
+        reloadTimer = setTimeout(load, 180);
+      }
+    },
+  };
+}
+
+// ---- 3c. Global EQ (Main Out & Amp Out) -------------------------------------------------
+const eqReal = (p, norm) => {
+  if (p.algo === 6) return p.min * Math.pow(p.max / p.min, norm);
+  if (p.algo === 5) return p.min + (p.max - p.min) * norm * norm;
+  return p.min + (p.max - p.min) * norm;
+};
+const fmtEq = (format, v) => format
+  .replace(/%([ +]?)\.(\d)f/, (_, flag, d) => (v >= 0 && flag ? (flag === '+' ? '+' : '') : '') + v.toFixed(+d))
+  .replace('%%', '%');
+
+function eqCurveSvg(curve, on) {
+  const W = 320, H = 96;
+  const pts = curve.length
+    ? curve.map((v, i) => `${((i / (curve.length - 1)) * W).toFixed(1)},${((1 - v) * H).toFixed(1)}`).join(' ')
+    : `0,${H / 2} ${W},${H / 2}`;
+  const fill = `0,${H / 2} ${pts} ${W},${H / 2}`;
+  return `<svg class="eq-svg ${on ? 'on' : ''}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+    <line x1="0" y1="${H * 0.25}" x2="${W}" y2="${H * 0.25}" class="eq-grid"/>
+    <line x1="0" y1="${H * 0.5}" x2="${W}" y2="${H * 0.5}" class="eq-zero"/>
+    <line x1="0" y1="${H * 0.75}" x2="${W}" y2="${H * 0.75}" class="eq-grid"/>
+    <polygon points="${fill}" class="eq-fill"/>
+    <polyline points="${pts}" class="eq-line" fill="none"/>
+  </svg>`;
+}
+
+export function initGlobalEqPanel({ button, toast }) {
+  const wrap = button.parentElement;
+  const pop = el('div', { class: 'popover eq-pop', hidden: '' });
+  wrap.append(pop);
+
+  let data = null;
+  let target = 'main'; // 'main' | 'amp'
+  let reloadTimer = null;
+
+  const updateBtn = () => {
+    const anyOn = !!(data?.main?.on || data?.amp?.on);
+    button.classList.toggle('playing', anyOn);
+    button.title = anyOn
+      ? `Global EQ active (${[data.main.on && 'Main', data.amp.on && 'Amp'].filter(Boolean).join(' + ')})`
+      : 'Global EQ (Main & Amp Out)';
+  };
+
+  async function load() {
+    try {
+      const r = await fetch('/api/globaleq');
+      if (!r.ok) return;
+      data = await r.json();
+      updateBtn();
+      if (!pop.hidden) render();
+    } catch {}
+  }
+
+  async function send(body) {
+    try {
+      data = await post('/api/globaleq', { target, ...body });
+      updateBtn();
+      if (!pop.hidden) render();
+    } catch (e) { toast?.(e.message); }
+  }
+
+  function render() {
+    const eq = data?.[target];
+    if (!eq) {
+      pop.replaceChildren(el('div', { class: 'pop-empty' }, 'Global EQ unavailable (unit offline).'));
+      return;
+    }
+
+    const curveWrap = el('div', { class: 'eq-curve' });
+    curveWrap.innerHTML = eqCurveSvg(eq.curve, eq.on);
+
+    const slider = (label, param) => {
+      const out = el('span', { class: 'sl-val' }, fmtEq(param.format, eqReal(param, param.value)));
+      const inp = el('input', { type: 'range', min: '0', max: '1', step: '0.002', value: String(param.value) });
+      inp.addEventListener('input', () => { out.textContent = fmtEq(param.format, eqReal(param, +inp.value)); });
+      inp.addEventListener('change', () => send({ props: { [param.key]: +inp.value } }));
+      inp.addEventListener('dblclick', () => { if (typeof param.def === 'number') send({ props: { [param.key]: param.def } }); });
+      return el('label', { class: 'eq-sl' },
+        el('div', { class: 'eq-sl-head' }, el('span', { class: 'label' }, label), out),
+        inp);
+    };
+
+    const masterOut = el('span', { class: 'sl-val' }, fmtEq(eq.masterGain.format, eqReal(eq.masterGain, eq.masterGain.value)));
+    const masterInp = el('input', { type: 'range', min: '0', max: '1', step: '0.002', value: String(eq.masterGain.value) });
+    masterInp.addEventListener('input', () => { masterOut.textContent = fmtEq(eq.masterGain.format, eqReal(eq.masterGain, +masterInp.value)); });
+    masterInp.addEventListener('change', () => send({ props: { MasterGain: +masterInp.value } }));
+    masterInp.addEventListener('dblclick', () => { if (typeof eq.masterGain.def === 'number') send({ props: { MasterGain: eq.masterGain.def } }); });
+
+    const bands = el('div', { class: 'eq-bands' }, ...eq.bands.map((b) => {
+      const typeBtn = b.type
+        ? el('button', {
+            class: `chip ${b.type.value ? 'active' : ''}`,
+            onclick: () => send({ props: { [b.type.key]: !b.type.value } }),
+          }, b.type.options[b.type.value ? 1 : 0])
+        : null;
+      return el('div', { class: 'eq-band' },
+        el('div', { class: 'eq-band-head' }, el('strong', {}, b.label), typeBtn),
+        slider('Freq', b.freq),
+        slider('Gain', b.gain),
+        slider('Q', b.q));
+    }));
+
+    pop.replaceChildren(
+      el('div', { class: 'pop-head' },
+        el('div', { class: 'seg' },
+          el('button', { class: target === 'main' ? 'active' : '', onclick: () => { target = 'main'; render(); } }, `Main Out${data.main.on ? ' ●' : ''}`),
+          el('button', { class: target === 'amp' ? 'active' : '', onclick: () => { target = 'amp'; render(); } }, `Amp Out${data.amp.on ? ' ●' : ''}`)),
+        el('div', { class: 'chip-row' },
+          el('button', { class: `chip ${eq.on ? 'active' : ''}`, onclick: () => send({ props: { On: !eq.on } }) }, eq.on ? 'On' : 'Off'),
+          el('button', { class: 'chip', title: 'Reset bands to flat', onclick: () => send({ reset: true }) }, 'Reset'))),
+      curveWrap,
+      el('label', { class: 'sl-row' }, el('span', { class: 'label' }, 'Master'), masterInp, masterOut),
+      bands);
+  }
+
+  registerPopover(pop, button, load);
+  load();
+
+  return {
+    reload: load,
+    onChange(path, prop, value) {
+      const key = path === '/Evil/Engine/GlobalEQMain' ? 'main' : path === '/Evil/Engine/GlobalEQAmp' ? 'amp' : null;
+      if (!key) return;
+      if (data?.[key] && prop === 'On') { data[key].on = !!value; updateBtn(); }
+      if (data?.[key] && prop === 'Curve' && Array.isArray(value)) {
+        data[key].curve = value;
+        if (!pop.hidden && target === key) {
+          const box = pop.querySelector('.eq-curve');
+          if (box) box.innerHTML = eqCurveSvg(value, data[key].on);
+        }
+        return;
+      }
+      clearTimeout(reloadTimer);
+      reloadTimer = setTimeout(load, 180);
+    },
+  };
+}
+

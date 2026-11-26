@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "headrush-ui",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["client/server.mjs"],
+      "port": 8787
+    },
+    {
+      "name": "headrush-ui-test",
+      "runtimeExecutable": "env",
+      "runtimeArgs": ["PORT=8788", "node", "client/server.mjs"],
+      "port": 8788
+    }
+  ]
+}

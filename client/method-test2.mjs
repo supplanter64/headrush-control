@@ -1,0 +1,10 @@
+import { HeadRush } from './hrclient.mjs';
+const hr = new HeadRush({ timeoutMs: 6000 });
+const show = async (label, fn) => { try { const v = await fn(); const s = JSON.stringify(v); console.log(`# ${label}:`, s.length > 500 ? s.slice(0, 500) + `... (${s.length} chars)` : s); } catch (e) { console.log(`# ${label}: ERROR`, e.message.slice(0, 120)); } };
+await show('categoryBlocks(Overdrive,true)', () => hr.call('/Evil/API/Blocks', 'categoryBlocks', ['Overdrive', true]));
+await show('operationList(0,"B2 Drive")', () => hr.call('/Evil/Engine/FootSwitch', 'operationList', [0, 'B2 Drive']));
+await show('serializeBlock("B2 Drive",0)', () => hr.call('/Evil/API/Blocks', 'serializeBlock', ['B2 Drive', 0]));
+await show('serializeBlock("B2_Drive",0)', () => hr.call('/Evil/API/Blocks', 'serializeBlock', ['B2_Drive', 0]));
+await show('serializeBlock("/Evil/Engine/Patch/B2_Drive",0)', () => hr.call('/Evil/API/Blocks', 'serializeBlock', ['/Evil/Engine/Patch/B2_Drive', 0]));
+await show('still responsive', () => hr.get('/Evil/Engine/Tempo'));
+process.exit(0);

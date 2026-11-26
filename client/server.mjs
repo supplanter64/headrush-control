@@ -1,0 +1,993 @@
+#!/usr/bin/env node
+// Local bridge between the browser UI and the unit. Zero dependencies.
+//   node server.mjs            -> http://localhost:8787
+// The browser never talks to the unit directly: this server validates every write
+// (the unit itself accepts wrong types) and relays live changes as Server-Sent Events.
+import http from 'node:http';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { HeadRush } from './hrclient.mjs';
+import { qrTerminal } from './ui/qr.js';
+
+const PORT = Number(process.env.PORT ?? 8787);
+const BIND = process.env.BIND ?? '0.0.0.0'; // set BIND=127.0.0.1 for localhost-only
+const UI_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'ui');
+const hr = new HeadRush({ host: process.env.HR_HOST || undefined });
+const unitLabel = () => (hr.host ? (hr.hostName && hr.hostName !== hr.host ? `${hr.hostName} (${hr.host})` : hr.host) : null);
+
+// List non-internal IPv4 addresses on this machine, preferring Wi-Fi/Ethernet (en/eth/wlan)
+// over virtual VM/VPN bridges (e.g. Parallels 10.211.x / 10.37.x).
+function lanAddresses() {
+  const ifaces = os.networkInterfaces();
+  const list = [];
+  for (const [name, addrs] of Object.entries(ifaces)) {
+    for (const a of addrs ?? []) {
+      if (a.family !== 'IPv4' || a.internal) continue;
+      const virtual = /^(vnic|bridge|utun|tun|tap|docker|vbox|vmnet|awdl|llw)/i.test(name)
+        || /^10\.(211\.55|37\.129)\./.test(a.address)
+        || /^169\.254\./.test(a.address);
+      const phys = /^(en|eth|wlan|wl)/i.test(name) && !virtual;
+      list.push({ name, address: a.address, rank: phys ? 0 : virtual ? 2 : 1 });
+    }
+  }
+  list.sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name));
+  // If we found at least one physical LAN IP, hide VM-only virtual interfaces.
+  const hasPhysical = list.some((x) => x.rank === 0);
+  return (hasPhysical ? list.filter((x) => x.rank < 2) : list).map((x) => ({ name: x.name, address: x.address }));
+}
+
+function bridgeInfo() {
+  const lanEnabled = BIND === '0.0.0.0' || BIND === '::';
+  const addrs = lanEnabled ? lanAddresses() : [];
+  return {
+    port: PORT,
+    bind: BIND,
+    lanEnabled,
+    addresses: addrs,
+    urls: addrs.map((a) => `http://${a.address}:${PORT}`),
+    performUrls: addrs.map((a) => `http://${a.address}:${PORT}/perform`),
+  };
+}
+
+// Only these objects may be written from the UI.
+const WRITABLE = [/^\/Evil\/Engine\/Patch\/(?!(Chain|CurrentBlock|Rig)$)[^/]+$/, /^\/Evil\/Engine\/Tempo$/];
+
+// ---- Live events ------------------------------------------------------------------------
+const clients = new Set();
+const broadcast = (event, data) => {
+  const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+  for (const res of clients) res.write(msg);
+};
+// The unit only flags structural changes as unsaved ("dirty"); parameter edits made over the
+// API leave dirty=false, and loading another rig then silently throws them away. So the
+// bridge keeps its own flag: set on any write from the UI, cleared when a different rig loads.
+let edited = false;
+const setEdited = (v) => { if (edited !== v) { edited = v; broadcast('edited', { edited }); } };
+
+hr.on('change', (c) => {
+  if (c.path === '/Evil/API/Rigs' && c.prop === 'loadedID') setEdited(false);
+  broadcast('change', c);
+});
+hr.on('notification', (m) => { if (m.notification !== 'propertyValueChanged') broadcast('structure', m); });
+hr.on('open', () => {
+  console.log(`connected to ${unitLabel()}`);
+  broadcast('device', hr.status());
+});
+hr.on('close', () => broadcast('device', hr.status()));
+hr.on('host', () => { catalog = null; categories.clear(); broadcast('device', hr.status()); });
+hr.on('error', () => broadcast('device', hr.status()));
+hr.connect().catch((e) => console.error('unit:', e.message)); // keeps retrying on its own
+
+// ---- Block view model -------------------------------------------------------------------
+async function blockView(name) {
+  const p = HeadRush.blockPath(name);
+  const [m, v] = await Promise.all([hr.schema(p), hr.get(p)]);
+  const props = m.properties ?? {};
+  const order = Array.isArray(v.order) && v.order.length ? v.order : Object.keys(props);
+  // labels runs parallel to order. A blank label is the unit saying "hide this control for
+  // now": e.g. the ms Delay knob while Sync is on (its value is then -1), or knobs the chosen
+  // amp model doesn't have. The labels change live as those settings change.
+  const hasLabels = Array.isArray(v.labels) && v.labels.length === v.order?.length;
+  const labels = hasLabels ? v.labels : order;
+  const describe = (k, label) => {
+    const pm = props[k];
+    if (!pm) return null;
+    const o = pm['x-options'] ?? {};
+    label = label || k.replace(/([a-z])([A-Z])/g, '$1 $2');
+    if (pm.type === 'string' && o.fileType !== undefined) {
+      const fullPath = typeof v[k] === 'string' ? v[k] : '';
+      return {
+        key: k, label, kind: 'file',
+        value: fullPath ? fullPath.split('/').pop() : '',
+        fullPath,
+        fileType: o.fileType,
+        startPath: o.startPath ?? '',
+      };
+    }
+    if (pm.type === 'boolean' && Array.isArray(o.strings) && o.strings.length === 2) {
+      return { key: k, label, kind: 'toggle', value: v[k], states: o.strings };
+    }
+    if (pm.type === 'number' && pm.minimum !== undefined) {
+      return { key: k, label, kind: 'number', value: v[k], min: pm.minimum, max: pm.maximum,
+               format: o.format ?? '%.2f', log: o.normalizeAlgo === 6, algo: o.normalizeAlgo ?? 0, def: o.default };
+    }
+    if (pm.type === 'integer' && Array.isArray(o.strings)) {
+      return { key: k, label, kind: 'choice', value: v[k], min: pm.minimum, options: o.strings };
+    }
+    if (pm.type === 'boolean' && k !== 'On') return { key: k, label, kind: 'toggle', value: v[k] };
+    return null;
+  };
+  const main = order.map((k, i) => (hasLabels && !labels[i] ? null : describe(k, labels[i] ?? k))).filter(Boolean);
+  const shown = new Set(order);
+  // Dual blocks (e.g. Neural Amp Modeler) carry a second set of parameters suffixed "2".
+  const groups = [];
+  if (main.some((c) => /2$/.test(c.key) && props[c.key.slice(0, -1)])) {
+    const isB = (c) => /2$/.test(c.key) && props[c.key.slice(0, -1)];
+    const isA = (c) => props[`${c.key}2`];
+    groups.push({ title: 'Parameters', controls: main.filter((c) => !isA(c) && !isB(c)) });
+    groups.push({ title: 'A', controls: main.filter(isA) });
+    groups.push({ title: v.Doubling === false ? 'B (used in Double mode)' : 'B', controls: main.filter(isB) });
+  } else {
+    groups.push({ title: 'Parameters', controls: main });
+  }
+  // Slot EQ / mix / phase controls live behind the "Slt" prefix on every block.
+  const SLOT_LABELS = { SltEQOn: 'EQ', SltEQHP: 'Low cut', SltEQLP: 'High cut', SltEQF: 'Freq', SltEQG: 'Gain',
+                        SltEQQ: 'Q', SltMix: 'Mix', SltPhase: 'Phase L', SltPhaseR: 'Phase R' };
+  const slot = Object.keys(SLOT_LABELS).filter((k) => props[k] && !shown.has(k)).map((k) => describe(k, SLOT_LABELS[k])).filter(Boolean);
+  groups.push({ title: 'Slot EQ & mix', controls: slot });
+  const category = ['Input', 'Output', 'Mix'].includes(name) ? name : await categoryOf(name);
+  return { name, path: p, on: v.On, preset: v.PresetName, category, groups: groups.filter((g) => g.controls.length) };
+}
+
+// ---- Rigs & setlists --------------------------------------------------------------------
+const RIGS = '/Evil/API/Rigs', SETLISTS = '/Evil/API/Setlists', DIALOG = '/Evil/API/RigSaveDialog';
+
+async function rigsView() {
+  const [r, s] = await Promise.all([hr.get(RIGS), hr.get(SETLISTS)]);
+  return {
+    setlists: s.SetlistIds.map((id, i) => ({ id, name: s.SetlistNames[i], count: s.SetlistCounts[i] })),
+    setlist: { id: s.loadedID, name: s.loadedID ? s.loadedName : 'All rigs' },
+    // The rigs in the current view: the loaded setlist, or every rig when setlist id is "".
+    rigs: r.RigIds.map((id, i) => ({ id, sr: r.RigSrIds[i] ?? '', name: r.RigNames[i] })),
+    loaded: { id: r.loadedID, sr: r.loadedSrID, name: r.loadedName, dirty: r.dirty },
+    edited,
+  };
+}
+
+// loadRigConfirm loads straight away when the unit thinks the rig is clean. When it is dirty
+// the unit raises its save dialog (RigSaveDialog.displayDialog) and waits for cancel/discard.
+async function loadRig(id, sr, force) {
+  if (edited && !force) return { needsConfirm: true };
+  await hr.call(RIGS, 'loadRigConfirm', [id, sr ?? '']);
+  await new Promise((r) => setTimeout(r, 300));
+  const d = await hr.get(DIALOG);
+  return { dialog: !!d.displayDialog };
+}
+
+// Saving. saveRig overwrites the loaded rig's file. saveRigAs creates a new rig file, loads
+// it, and adds it to the current setlist (not when viewing "All rigs").
+async function saveRig() {
+  const ok = await hr.call(RIGS, 'saveRig', []);
+  if (!ok) throw new Error('the unit refused to save this rig');
+  setEdited(false);
+  return { ok: true };
+}
+
+const cleanName = (n) => String(n ?? '').replace(/[<>:"/\\|?*]/g, '').trim().slice(0, 200);
+async function saveRigAs(name) {
+  const clean = cleanName(name);
+  if (!clean) throw Object.assign(new Error('give the rig a name'), { status: 400 });
+  const r = await hr.get(RIGS);
+  if (r.AllRigNames.some((n) => n.toLowerCase() === clean.toLowerCase())) {
+    throw Object.assign(new Error(`a rig called "${clean}" already exists`), { status: 409 });
+  }
+  const ok = await hr.call(RIGS, 'saveRigAs', [clean, -1]);
+  if (!ok) throw new Error('the unit refused to save the new rig');
+  setEdited(false);
+  return { ok: true, name: clean };
+}
+
+// ---- Footswitches, scenes, tuner --------------------------------------------------------
+// Tested on the unit: writing FootSwitchOn<n> toggles a Toggle-mode switch's block exactly as
+// a press would, and SceneActive<n>=true recalls a Scene-mode switch's scene. Setting
+// LastScene alone does NOT change scene, so it's never used. None of this marks the rig edited.
+const FS = '/Evil/Engine/FootSwitch';
+const MODES = ['toggle', 'hold', 'scene'];
+const PALETTE = ['Off', 'Green', 'Dark Green', 'Yellow', 'Orange', 'Red', 'Pink', 'Purple', 'Blue', 'Light Blue', 'White', 'Grey', 'Turquoise', 'Black'];
+
+async function footswitches() {
+  const f = await hr.get(FS);
+  return Array.from({ length: 6 }, (_, i) => {
+    const n = i + 1;
+    return {
+      n, mode: MODES[f[`ModeNew${n}`]] ?? 'toggle',
+      text: f[`FootSwitchText${n}`] || f[`Module${n}`] || '',
+      module: f[`Module${n}`], on: !!f[`FootSwitchOn${n}`],
+      active: !!f[`SceneActive${n}`], state: f[`SceneState${n}`], states: f[`SceneNumberOfStates${n}`],
+      colour: PALETTE[f[`FootSwitchColour${n}`]] ?? 'Off',
+    };
+  });
+}
+
+async function pressFootswitch(n) {
+  if (!Number.isInteger(n) || n < 1 || n > 6) throw Object.assign(new Error('footswitch must be 1-6'), { status: 400 });
+  const f = await hr.get(FS);
+  const mode = MODES[f[`ModeNew${n}`]];
+  if (mode === 'scene') return hr.setParams(FS, { [`SceneActive${n}`]: true });
+  if (mode === 'toggle') {
+    if (!f[`Module${n}`] || f[`Module${n}`] === 'Unassigned') throw Object.assign(new Error('this switch has nothing assigned'), { status: 400 });
+    return hr.setParams(FS, { [`FootSwitchOn${n}`]: !f[`FootSwitchOn${n}`] });
+  }
+  throw Object.assign(new Error('hold-mode switches can only be used on the unit'), { status: 400 });
+}
+
+async function stepRig(delta, force) {
+  const v = await rigsView();
+  if (!v.rigs.length) return { dialog: false };
+  let i = v.rigs.findIndex((r) => r.id === v.loaded.id && r.sr === (v.loaded.sr ?? ''));
+  i = (i + delta + v.rigs.length) % v.rigs.length;
+  return loadRig(v.rigs[i].id, v.rigs[i].sr, force);
+}
+
+// Block categories never change, so ask the unit once per block type. Second instances
+// ("BBD Delay 2") return "", so look up the base name.
+const categories = new Map();
+async function categoryOf(name) {
+  const base = name.replace(/ 2$/, '');
+  if (!categories.has(base)) {
+    categories.set(base, await hr.call('/Evil/API/Blocks', 'categoryOfBlock', [base]).catch(() => ''));
+  }
+  return categories.get(base);
+}
+
+// ---- Model browser / block swapping ----------------------------------------------------
+// Mirrors the unit's own model selector: categories come from Blocks.BlockSelectorCategories,
+// a slot holds Chain.ModuleType<n> = index into Blocks.ModuleTypes (0 = empty), and a model
+// can be in a rig at most twice ("Tape Echo" then "Tape Echo 2").
+const BLOCKS = '/Evil/API/Blocks', CHAIN = '/Evil/Engine/Patch/Chain';
+let catalog = null; // { types, categories: [{ name, display, blocks: [{ name, display }] }] }
+async function modelCatalog() {
+  if (catalog) return catalog;
+  const b = await hr.get(BLOCKS);
+  const shown = b.BlockSelectorCategoriesForDisplay ?? [];
+  const cats = (b.BlockSelectorCategories ?? []).map((name, i) => ({ name, display: shown[i] || name }))
+    .filter((c) => c.name !== 'Unreleased');
+  const categories = await Promise.all(cats.map(async (c) => {
+    const [raw, disp] = await Promise.all([
+      hr.call(BLOCKS, 'categoryBlocks', [c.name, false]), hr.call(BLOCKS, 'categoryBlocks', [c.name, true]),
+    ]);
+    return { ...c, blocks: raw.map((name, i) => ({ name, display: disp[i] || name })) };
+  }));
+  const byModel = {};
+  for (const c of categories) for (const m of c.blocks) byModel[m.name] = c.name;
+  return (catalog = { types: b.ModuleTypes.map(String), categories, byModel });
+}
+
+const checkSlot = (slot) => {
+  if (!Number.isInteger(slot) || slot < 1 || slot > 14) throw Object.assign(new Error('slot must be 1–14'), { status: 400 });
+};
+
+// Availability depends on the slot (the unit greys out models already used twice, or that
+// won't fit in the DSP budget), so flags are fetched fresh each time.
+async function modelsFor(slot) {
+  checkSlot(slot);
+  const cat = await modelCatalog();
+  const categories = await Promise.all(cat.categories.map(async (c) => {
+    const flags = await hr.call(BLOCKS, 'categoryBlocksFlags', [c.name, slot - 1]).catch(() => []);
+    return { name: c.name, display: c.display, blocks: c.blocks.map((m, i) => ({ ...m, enabled: !!(flags[i] & 2) })) };
+  }));
+  return { categories };
+}
+
+async function placeBlock(slot, model, preset) {
+  checkSlot(slot);
+  const key = `ModuleType${slot}`;
+  if (model == null || model === '') {
+    await hr.setParams(CHAIN, { [key]: 0 });
+    setEdited(true);
+    return { ok: true, name: null };
+  }
+  const cat = await modelCatalog();
+  if (!cat.byModel[model]) throw Object.assign(new Error(`unknown model: ${model}`), { status: 400 });
+  const chain = await hr.get(CHAIN);
+  const others = new Set();
+  for (let i = 1; i <= 14; i++) if (i !== slot && chain[`ModuleType${i}`]) others.add(cat.types[chain[`ModuleType${i}`]]);
+  const inst = !others.has(model) ? model : !others.has(`${model} 2`) ? `${model} 2` : null;
+  if (!inst) throw Object.assign(new Error(`${model} is already in this rig twice`), { status: 409 });
+  const idx = cat.types.indexOf(inst);
+  if (idx < 1) throw Object.assign(new Error(`the unit has no slot type for ${inst}`), { status: 400 });
+
+  const path = HeadRush.blockPath(inst);
+  preset = typeof preset === 'string' ? preset : '';
+  if (!preset) {
+    // Same as the unit's editor: a blank start clears the block's file (IR, clone, NAM model).
+    const meta = await hr.meta(path).catch(() => null);
+    const fileProp = Object.entries(meta?.properties ?? {}).find(([, m]) =>
+      typeof m?.['x-options']?.startPath === 'string' && typeof m?.['x-options']?.fileType === 'number')?.[0];
+    if (fileProp) await hr.set(path, { [fileProp]: '' });
+  } else {
+    const presets = await hr.call(BLOCKS, 'blockPresets', [model]);
+    if (!presets.includes(preset)) throw Object.assign(new Error(`no preset "${preset}" for ${model}`), { status: 400 });
+  }
+  await hr.call(BLOCKS, 'loadBlockPreset', [inst, preset, 0]);
+  await hr.setParams(CHAIN, { [key]: idx });
+  await hr.setParams(path, { On: true });
+  setEdited(true);
+  return { ok: true, name: inst };
+}
+
+// Drag a block from one slot to another, the way the unit's editor does it: onto an empty slot
+// it just moves; onto a taken slot it is inserted there and the blocks from that slot onward
+// shift along to the next free slot (the slot it left counts as free); with no free slot
+// after the target, the two blocks swap. The block keeps all its settings.
+async function moveBlock(from, to) {
+  checkSlot(from); checkSlot(to);
+  if (from === to) return { ok: true, moves: {} };
+  const ch = await hr.get(CHAIN);
+  const t = Array.from({ length: 14 }, (_, i) => ch[`ModuleType${i + 1}`] ?? 0); // 0-based slots
+  const f = from - 1, d = to - 1;
+  if (!t[f]) throw Object.assign(new Error(`slot ${from} is empty`), { status: 400 });
+  const next = [...t];
+  next[f] = 0;
+  if (t[d]) {
+    let free = -1;
+    for (let i = d; i < 14; i++) if (!next[i]) { free = i; break; }
+    if (free < 0) next[f] = t[d];                       // swap
+    else for (let i = free; i > d; i--) next[i] = next[i - 1]; // shift d..free-1 along by one
+  }
+  next[d] = t[f];
+  const changed = next.map((v, i) => [i, v]).filter(([i, v]) => v !== t[i]);
+  // Empty the vacated slots first so a block is never in two slots at once.
+  changed.sort((a, b) => (a[1] === 0 ? -1 : 0) - (b[1] === 0 ? -1 : 0));
+  for (const [i, v] of changed) await hr.call(CHAIN, 'setModuleTypeInternal', [i, v]);
+  // The unit applies these a moment later; wait so the caller reads the new layout.
+  for (let tries = 0; tries < 15; tries++) {
+    const now = await hr.get(CHAIN);
+    if (changed.every(([i, v]) => (now[`ModuleType${i + 1}`] ?? 0) === v)) break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  setEdited(true);
+  const cat = await modelCatalog();
+  return { ok: true, moves: Object.fromEntries(changed.map(([i, v]) => [i + 1, v ? cat.types[v] : null])) };
+}
+
+async function statusView() {
+  const unit = hr.status();
+  if (unit.connected) {
+    const [rigs, cpu] = await Promise.all([
+      hr.get(RIGS).catch(() => null),
+      hr.readParams('/Evil/Engine/CPUMeter').catch(() => null),
+    ]);
+    if (rigs?.product) unit.product = rigs.product;
+    if (typeof cpu?.CPUTimeSmoothed?.real === 'number') unit.cpu = Math.round(cpu.CPUTimeSmoothed.real);
+  }
+  return { unit, bridge: bridgeInfo() };
+}
+
+function sanitizeHost(raw) {
+  let s = String(raw ?? '').trim();
+  if (!s) return '';
+  s = s.replace(/^https?:\/\//i, '').replace(/\/.*$/, '').trim();
+  if (!/^[a-zA-Z0-9._-]+$/.test(s)) throw Object.assign(new Error('invalid hostname or IP address'), { status: 400 });
+  return s;
+}
+
+async function loadBlockPresetInPlace(name, preset) {
+  if (!name || typeof name !== 'string') throw Object.assign(new Error('block name required'), { status: 400 });
+  const base = name.replace(/ 2$/, '');
+  const cat = await modelCatalog();
+  if (!cat.byModel[base]) throw Object.assign(new Error(`unknown model: ${base}`), { status: 400 });
+  const presets = await hr.call(BLOCKS, 'blockPresets', [base]);
+  if (!presets.includes(preset)) throw Object.assign(new Error(`no preset "${preset}" for ${base}`), { status: 400 });
+  const ok = await hr.call(BLOCKS, 'loadBlockPreset', [name, preset, 0]);
+  if (ok === false) throw new Error(`the unit refused to load preset "${preset}"`);
+  setEdited(true);
+  return blockView(name);
+}
+
+async function saveBlockPreset(name, preset) {
+  if (!name || typeof name !== 'string') throw Object.assign(new Error('block name required'), { status: 400 });
+  const base = name.replace(/ 2$/, '');
+  const cat = await modelCatalog();
+  if (!cat.byModel[base]) throw Object.assign(new Error(`unknown model: ${base}`), { status: 400 });
+  const clean = cleanName(preset);
+  if (!clean) throw Object.assign(new Error('give the preset a name'), { status: 400 });
+  if (clean.startsWith('+')) throw Object.assign(new Error('custom preset names cannot start with "+"'), { status: 400 });
+  const ok = await hr.call(BLOCKS, 'createPreset', [name, 0, clean, true]);
+  if (ok === false) throw new Error(`the unit refused to save preset "${clean}"`);
+  const [presets, block] = await Promise.all([hr.call(BLOCKS, 'blockPresets', [base]), blockView(name)]);
+  return { ok: true, preset: clean, presets, block };
+}
+
+async function renameBlockPreset(name, oldPreset, newPreset) {
+  if (!name || typeof name !== 'string') throw Object.assign(new Error('block name required'), { status: 400 });
+  const base = name.replace(/ 2$/, '');
+  const cat = await modelCatalog();
+  if (!cat.byModel[base]) throw Object.assign(new Error(`unknown model: ${base}`), { status: 400 });
+  if (!oldPreset || oldPreset.startsWith('+')) throw Object.assign(new Error('factory presets cannot be renamed'), { status: 400 });
+  const clean = cleanName(newPreset);
+  if (!clean) throw Object.assign(new Error('give the preset a new name'), { status: 400 });
+  if (clean.startsWith('+')) throw Object.assign(new Error('custom preset names cannot start with "+"'), { status: 400 });
+  const ok = await hr.call(BLOCKS, 'renamePreset', [base, oldPreset, clean]);
+  if (ok === false) throw new Error(`the unit refused to rename preset "${oldPreset}"`);
+  const [presets, block] = await Promise.all([hr.call(BLOCKS, 'blockPresets', [base]), blockView(name)]);
+  return { ok: true, preset: clean, presets, block };
+}
+
+async function deleteBlockPreset(name, preset) {
+  if (!name || typeof name !== 'string') throw Object.assign(new Error('block name required'), { status: 400 });
+  const base = name.replace(/ 2$/, '');
+  const cat = await modelCatalog();
+  if (!cat.byModel[base]) throw Object.assign(new Error(`unknown model: ${base}`), { status: 400 });
+  if (!preset || preset.startsWith('+')) throw Object.assign(new Error('factory presets cannot be deleted'), { status: 400 });
+  const ok = await hr.call(BLOCKS, 'deletePreset', [name, preset]);
+  if (ok === false) throw new Error(`the unit refused to delete preset "${preset}"`);
+  const [presets, block] = await Promise.all([hr.call(BLOCKS, 'blockPresets', [base]), blockView(name)]);
+  return { ok: true, presets, block };
+}
+
+// ---- Hardware Assignments (Footswitches, Scenes & Expression Pedals) --------------------
+const PEDAL_PATHS = { 1: '/Evil/Engine/Pedal1', 2: '/Evil/Engine/Pedal2' };
+
+async function footswitchAssignView(n, f) {
+  const mod = f[`Module${n}`] ?? 'Unassigned';
+  const [ops, enabled] = mod && mod !== 'Unassigned'
+    ? await Promise.all([
+        hr.call(FS, 'operationList', [n - 1, mod]).catch(() => []),
+        hr.call(FS, 'operationEnableList', [n - 1, mod]).catch(() => []),
+      ])
+    : [[], []];
+  const readScene = (prefix) => ({
+    colour: f[`${prefix}MacroColour${n}`] ?? 0,
+    doubleSwitch: f[`${prefix}SceneDoubleSwitch${n}`] ?? 0,
+    pathSwitch: f[`${prefix}ScenePathSwitch${n}`] ?? 0,
+    slots: Array.from({ length: 14 }, (_, i) => {
+      const s = i + 1;
+      const effect = f[`${prefix}Scene${n}_${s}_Effect`] ?? '';
+      return {
+        slot: s,
+        effect,
+        mode: f[`${prefix}Scene${n}_${s}_Mode`] ?? 0, // 0 No Change, 1 On, 2 Off
+        preset: f[`${prefix}Scene${n}Slot${s}Preset`] ?? 'No Preset',
+      };
+    }).filter((x) => x.effect && x.effect !== 'Empty Slot'),
+  });
+  return {
+    n,
+    mode: f[`ModeNew${n}`] ?? 0, // 0 Toggle, 1 Hold, 2 Scene
+    modeName: MODES[f[`ModeNew${n}`]] ?? 'toggle',
+    text: f[`FootSwitchText${n}`] || mod || '',
+    userText: f[`UserFootSwitchText${n}`] ?? '',
+    module: mod,
+    moduleList: f[`ModuleList${n}`] ?? ['Unassigned'],
+    operation: f[`Operation${n}`] ?? '',
+    operations: ops.map((label, i) => ({ label, disabled: enabled[i] === false })),
+    on: !!f[`FootSwitchOn${n}`],
+    active: !!f[`SceneActive${n}`],
+    state: f[`SceneState${n}`] ?? 0,
+    states: f[`SceneNumberOfStates${n}`] ?? 1,
+    colour: f[`FootSwitchColour${n}`] ?? 0,
+    colourName: PALETTE[f[`FootSwitchColour${n}`]] ?? 'Off',
+    scene1: readScene(''),
+    scene2: readScene('State2'),
+  };
+}
+
+async function pedalAssignView(num) {
+  const p = PEDAL_PATHS[num];
+  const [m, v] = await Promise.all([hr.schema(p), hr.get(p)]);
+  const slots = await Promise.all(Array.from({ length: 4 }, async (_, i) => {
+    const idx = i + 1;
+    const mod = v[`Module${idx}`] ?? 'Unassigned';
+    const params = mod && mod !== 'Unassigned' ? await hr.call(p, 'paramList', [i, mod]).catch(() => []) : [];
+    return {
+      slot: idx,
+      module: mod,
+      moduleList: v[`ModuleList${idx}`] ?? ['Unassigned'],
+      param: v[`Param${idx}`] ?? '',
+      params,
+      min: v[`Min${idx}`] ?? 0,
+      max: v[`Max${idx}`] ?? 1,
+      colour: PALETTE[v[`AssignmentColour${idx}`]] ?? 'Off',
+    };
+  }));
+  return {
+    pedal: num,
+    mode: v.PedalMode ?? null,
+    modes: m.properties?.PedalMode?.['x-options']?.strings ?? null,
+    bank: v.PedalAssignmentEdit ?? null,
+    banks: m.properties?.PedalAssignmentEdit?.['x-options']?.strings ?? null,
+    activeBank: v.PedalAssignment ? 'B' : 'A',
+    autoEngageMode: v.AutoEngageMode ?? 0,
+    autoEngageModes: m.properties?.AutoEngageMode?.['x-options']?.strings ?? ['TOE UP', 'TOE DOWN', 'STOP'],
+    autoEngageDelay: v.AutoEngageDelay ?? 0,
+    slots,
+  };
+}
+
+async function assignView() {
+  const [f, pedal1, pedal2] = await Promise.all([hr.get(FS), pedalAssignView(1), pedalAssignView(2)]);
+  const switches = await Promise.all(Array.from({ length: 6 }, (_, i) => footswitchAssignView(i + 1, f)));
+  return { palette: PALETTE, switches, pedals: [pedal1, pedal2] };
+}
+
+async function updateFootswitchAssign(n, props = {}, createState2 = false) {
+  if (!Number.isInteger(n) || n < 1 || n > 6) throw Object.assign(new Error('footswitch must be 1–6'), { status: 400 });
+  if (createState2) {
+    await hr.call(FS, 'createNewSceneState', [n - 1, 1]);
+  }
+  const typed = {};
+  const strings = {};
+  const strAllow = new RegExp(`^(UserFootSwitchText${n}|Module${n}|Operation${n}|(State2)?Scene${n}Slot([1-9]|1[0-4])Preset)$`);
+  const intAllow = new RegExp(`^(ModeNew${n}|(State2)?MacroColour${n}|SceneNumberOfStates${n}|(State2)?Scene${n}_([1-9]|1[0-4])_Mode|(State2)?SceneDoubleSwitch${n}|(State2)?ScenePathSwitch${n})$`);
+  for (const [k, v] of Object.entries(props)) {
+    if (strAllow.test(k)) {
+      if (typeof v !== 'string') throw Object.assign(new Error(`${k} must be a string`), { status: 400 });
+      strings[k] = v.slice(0, 80);
+    } else if (intAllow.test(k)) {
+      typed[k] = v;
+    } else {
+      throw Object.assign(new Error(`footswitch property not writable: ${k}`), { status: 400 });
+    }
+  }
+  if (Object.keys(typed).length) await hr.setParams(FS, typed);
+  if (Object.keys(strings).length) await hr.set(FS, strings);
+  setEdited(true);
+  const f = await hr.get(FS);
+  return footswitchAssignView(n, f);
+}
+
+async function updatePedalAssign(num, props = {}) {
+  const p = PEDAL_PATHS[num];
+  if (!p) throw Object.assign(new Error('pedal must be 1 or 2'), { status: 400 });
+  const typed = {};
+  const strings = {};
+  for (const [k, v] of Object.entries(props)) {
+    if (/^(Module|Param)[1-4]$/.test(k)) {
+      if (typeof v !== 'string') throw Object.assign(new Error(`${k} must be a string`), { status: 400 });
+      strings[k] = v;
+    } else if (/^(Min|Max)[1-4]$/.test(k) || ['PedalMode', 'PedalAssignmentEdit', 'AutoEngageMode', 'AutoEngageDelay'].includes(k)) {
+      typed[k] = v;
+    } else {
+      throw Object.assign(new Error(`pedal property not writable: ${k}`), { status: 400 });
+    }
+  }
+  if (Object.keys(typed).length) await hr.setParams(p, typed);
+  if (Object.keys(strings).length) await hr.set(p, strings);
+  setEdited(true);
+  return pedalAssignView(num);
+}
+
+// ---- Setlist manager --------------------------------------------------------------------
+async function setlistsOverview() {
+  const [r, s] = await Promise.all([hr.get(RIGS), hr.get(SETLISTS)]);
+  return {
+    loadedId: s.loadedID,
+    loadedName: s.loadedName,
+    setlists: s.SetlistIds.map((id, i) => ({ id, name: s.SetlistNames[i], count: s.SetlistCounts[i] })),
+    allRigs: r.AllRigIds.map((id, i) => ({ id, name: r.AllRigNames[i], color: r.AllRigColors[i] })),
+  };
+}
+
+async function setlistDetail(id) {
+  if (!id || typeof id !== 'string') throw Object.assign(new Error('setlist id required'), { status: 400 });
+  const [raw, r, s] = await Promise.all([
+    hr.call(SETLISTS, 'getSetlist', [id]),
+    hr.get(RIGS),
+    hr.get(SETLISTS),
+  ]);
+  if (!raw) throw Object.assign(new Error('setlist not found'), { status: 404 });
+  const parsed = JSON.parse(raw);
+  const idx = s.SetlistIds.indexOf(id);
+  const nameById = new Map(r.AllRigIds.map((rid, i) => [rid, r.AllRigNames[i]]));
+  const rigs = (parsed.rigs ?? []).map((rid, i) => ({
+    id: rid,
+    name: nameById.get(rid) ?? parsed.rig_names?.[i] ?? rid,
+  }));
+  return {
+    id: parsed.id || id,
+    name: idx >= 0 ? s.SetlistNames[idx] : (parsed.name ?? ''),
+    readonly: !!parsed.readonly || s.SetlistNames[idx] === 'HeadRush Cloud',
+    rigs,
+  };
+}
+
+async function saveSetlist({ id, name, rigIds, saveAs = false }) {
+  const clean = cleanName(name);
+  if (!clean) throw Object.assign(new Error('give the setlist a name'), { status: 400 });
+  if (!Array.isArray(rigIds)) throw Object.assign(new Error('rigIds must be an array'), { status: 400 });
+  const isNew = !id || saveAs;
+  if (!isNew) {
+    const existing = await setlistDetail(id).catch(() => null);
+    if (existing?.readonly) throw Object.assign(new Error('this setlist is read-only'), { status: 403 });
+  }
+  const r = await hr.get(RIGS);
+  const nameById = new Map(r.AllRigIds.map((rid, i) => [rid, r.AllRigNames[i]]));
+  const payload = r.hasSongView
+    ? { id: isNew ? '' : id, name: clean, data: rigIds.map((rid, i) => ({ song_id: `s${i}`, song_name: nameById.get(rid) ?? '', rig_id: rid, rig_name: nameById.get(rid) ?? '', empty_song: false })) }
+    : { id: isNew ? '' : id, name: clean, data: rigIds.map((rid, order) => ({ id: rid, order })) };
+  const newId = await hr.call(SETLISTS, 'saveSetlist', [JSON.stringify(payload), isNew ? clean : '']);
+  if (!newId && isNew) throw new Error('the unit refused to save the setlist');
+  return { ok: true, id: newId || id, name: clean };
+}
+
+async function renameSetlist({ id, name }) {
+  if (!id) throw Object.assign(new Error('setlist id required'), { status: 400 });
+  const existing = await setlistDetail(id);
+  if (existing.readonly) throw Object.assign(new Error('this setlist is read-only'), { status: 403 });
+  const clean = cleanName(name);
+  if (!clean) throw Object.assign(new Error('give the setlist a name'), { status: 400 });
+  const ok = await hr.call(SETLISTS, 'renameSetlist', [id, clean]);
+  if (ok === false) throw new Error('the unit refused to rename the setlist');
+  return { ok: true, id, name: clean };
+}
+
+async function deleteSetlist({ id }) {
+  if (!id) throw Object.assign(new Error('setlist id required'), { status: 400 });
+  const existing = await setlistDetail(id);
+  if (existing.readonly) throw Object.assign(new Error('this setlist is read-only'), { status: 403 });
+  const ok = await hr.call(SETLISTS, 'deleteSetlist', [id]);
+  if (ok === false) throw new Error('the unit refused to delete the setlist');
+  return { ok: true };
+}
+
+// ---- Block file browser (NAM, Amp Clones, SuperClones, IRs, Reverbs) --------------------
+const ALLOWED_FILE_ROOTS = new Set(['Amp Clones', 'Impulse Responses', 'Neural Amp Modeler', 'SuperClones', 'Reverbs']);
+const ALLOWED_FILE_TYPES = new Set([2, 7, 8, 9, 12]);
+
+function checkFileDir(dir) {
+  const clean = String(dir ?? '').replace(/^\/+|\/+$/g, '');
+  const parts = clean.split('/').filter(Boolean);
+  if (!parts.length || parts.includes('..') || !ALLOWED_FILE_ROOTS.has(parts[0])) {
+    throw Object.assign(new Error(`invalid directory: ${dir}`), { status: 400 });
+  }
+  return parts.join('/');
+}
+
+async function listUnitFiles(dir, fileType) {
+  const cleanDir = checkFileDir(dir);
+  const ft = Number(fileType);
+  if (!ALLOWED_FILE_TYPES.has(ft)) throw Object.assign(new Error(`unsupported fileType: ${fileType}`), { status: 400 });
+  const [folders, files] = await Promise.all([
+    hr.call('/Evil/API/FileAccess', 'ls', [cleanDir, 0]),
+    hr.call('/Evil/API/FileAccess', 'ls', [cleanDir, ft]),
+  ]);
+  return { dir: cleanDir, root: cleanDir.split('/')[0], folders: folders ?? [], files: files ?? [] };
+}
+
+async function setBlockFile({ path: p, key, filePath }) {
+  if (!WRITABLE.some((re) => re.test(p))) throw Object.assign(new Error(`not writable: ${p}`), { status: 403 });
+  const m = await hr.schema(p);
+  const pm = m.properties?.[key];
+  const o = pm?.['x-options'];
+  if (!pm || pm.type !== 'string' || o?.fileType === undefined) {
+    throw Object.assign(new Error(`${p}.${key} is not a file property`), { status: 400 });
+  }
+  const clean = String(filePath ?? '').replace(/^\/+/, '');
+  if (clean) {
+    const parts = clean.split('/');
+    if (parts.includes('..') || (o.startPath && parts[0] !== o.startPath)) {
+      throw Object.assign(new Error(`invalid file path for ${key}: ${filePath}`), { status: 400 });
+    }
+  }
+  await hr.set(p, { [key]: clean });
+  setEdited(true);
+  return { ok: true, filePath: clean, value: clean ? clean.split('/').pop() : '' };
+}
+
+// ---- Global EQ (Main Out & Amp Out) -----------------------------------------------------
+const EQ_PATHS = { main: '/Evil/Engine/GlobalEQMain', amp: '/Evil/Engine/GlobalEQAmp' };
+
+async function eqOneView(target) {
+  const p = EQ_PATHS[target];
+  const [m, v] = await Promise.all([hr.schema(p), hr.get(p)]);
+  const props = m.properties ?? {};
+  const num = (k) => {
+    const pm = props[k];
+    const o = pm['x-options'] ?? {};
+    return { key: k, value: v[k], min: pm.minimum, max: pm.maximum, format: o.format ?? '%.1f', algo: o.normalizeAlgo ?? 0, def: o.default };
+  };
+  return {
+    target,
+    path: p,
+    on: !!v.On,
+    masterGain: num('MasterGain'),
+    curve: Array.isArray(v.Curve) ? v.Curve : [],
+    bands: [1, 2, 3, 4].map((b) => ({
+      n: b,
+      label: ['Low', 'Low-Mid', 'High-Mid', 'High'][b - 1],
+      freq: num(`Freq${b}`),
+      gain: num(`Gain${b}`),
+      q: num(`Q${b}`),
+      type: props[`Type${b}`] ? { key: `Type${b}`, value: !!v[`Type${b}`], options: props[`Type${b}`]['x-options']?.strings ?? ['Shelf', 'Cut'] } : null,
+    })),
+  };
+}
+
+async function globalEqView() {
+  const [main, amp] = await Promise.all([eqOneView('main'), eqOneView('amp')]);
+  return { main, amp };
+}
+
+async function updateGlobalEq({ target = 'main', props, reset }) {
+  const p = EQ_PATHS[target];
+  if (!p) throw Object.assign(new Error('target must be "main" or "amp"'), { status: 400 });
+  if (reset) {
+    if (target === 'main') {
+      await hr.call(p, 'reset', []);
+    } else {
+      const m = await hr.schema(p);
+      const defs = {};
+      for (const [k, pm] of Object.entries(m.properties ?? {})) {
+        if (k === 'Curve' || k === 'On') continue;
+        if (pm['x-options']?.default !== undefined) defs[k] = pm['x-options'].default;
+      }
+      if (Object.keys(defs).length) await hr.setParams(p, defs);
+    }
+  } else if (props && typeof props === 'object') {
+    await hr.setParams(p, props);
+  }
+  return globalEqView();
+}
+
+// ---- Drum machine -----------------------------------------------------------------------
+const DRUMS = '/Evil/Engine/DrumsCtrl';
+const DRUM_ACTIONS = new Set(['togglePlay', 'toggleMute', 'playFill', 'playBridge', 'playOutro', 'playAccent', 'restart']);
+
+async function drumsView() {
+  const [m, v] = await Promise.all([hr.schema(DRUMS), hr.get(DRUMS)]);
+  const styles = m.properties?.StyleList?.['x-options']?.strings ?? [];
+  return {
+    playing: !!v.isPlaying,
+    muted: !!v.isMuted,
+    fillEngaged: !!v.isFillEngaged,
+    bar: v.currentBar,
+    beat: v.currentBeat,
+    barCount: v.barCount,
+    beatCount: v.beatCount,
+    style: v.StyleList,
+    styles,
+    variation: v.StyleVari,
+    variations: v.StyleVariList ?? [],
+    kit: v.Kit,
+    kits: v.KitList ?? [],
+    vol: v.Vol,
+    intensity: v.Intensity,
+    autoTempo: !!v.AutoTempo,
+    countIn: !!v.CountIn,
+    autoFill: !!v.AutoFill,
+  };
+}
+
+async function updateDrums({ action, props }) {
+  if (action) {
+    if (!DRUM_ACTIONS.has(action)) throw Object.assign(new Error(`unknown drum action: ${action}`), { status: 400 });
+    await hr.call(DRUMS, action, []);
+  }
+  if (props && typeof props === 'object') {
+    const typed = {};
+    const strings = {};
+    const cur = await hr.get(DRUMS);
+    for (const [k, v] of Object.entries(props)) {
+      if (k === 'Kit') {
+        if (!cur.KitList?.includes(v)) throw Object.assign(new Error(`unknown kit: ${v}`), { status: 400 });
+        strings.Kit = v;
+      } else if (k === 'StyleVari') {
+        if (!cur.StyleVariList?.includes(v)) throw Object.assign(new Error(`unknown variation: ${v}`), { status: 400 });
+        strings.StyleVari = v;
+      } else if (['StyleList', 'Vol', 'Intensity', 'AutoTempo', 'CountIn', 'AutoFill'].includes(k)) {
+        typed[k] = v;
+      } else {
+        throw Object.assign(new Error(`drum property not writable: ${k}`), { status: 400 });
+      }
+    }
+    if (Object.keys(typed).length) await hr.setParams(DRUMS, typed);
+    if (Object.keys(strings).length) await hr.set(DRUMS, strings);
+  }
+  return drumsView();
+}
+
+async function state() {
+  const [rigs, chain, tempo, c] = await Promise.all([
+    hr.rigs(), hr.chain(), hr.readParams('/Evil/Engine/Tempo'), hr.get('/Evil/Engine/Patch/Chain'),
+  ]);
+  const extra = await Promise.all(chain.map(async (s) => {
+    if (!s.path) return {};
+    const [v, category] = await Promise.all([hr.get(s.path).catch(() => ({})), categoryOf(s.name)]);
+    return { on: v.On, doubling: v.Doubling === true, category };
+  }));
+  return {
+    rig: rigs.loaded,
+    routing: c.Routing,
+    chain: chain.map((s, i) => ({ ...s, ...extra[i] })),
+    tempo: tempo.Tempo,
+  };
+}
+
+// ---- HTTP -------------------------------------------------------------------------------
+const json = (res, code, body) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
+const readBody = async (req) => { let s = ''; for await (const c of req) s += c; return s ? JSON.parse(s) : {}; };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
+
+http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://x');
+  try {
+    if (url.pathname === '/events') {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+      res.write(`event: device\ndata: ${JSON.stringify(hr.status())}\n\n`);
+      res.write(`event: edited\ndata: ${JSON.stringify({ edited })}\n\n`);
+      clients.add(res);
+      req.on('close', () => clients.delete(res));
+      return;
+    }
+    if (url.pathname === '/api/status') return json(res, 200, await statusView());
+    if (url.pathname === '/api/discover' && req.method === 'POST') {
+      const units = await HeadRush.discoverAll(hr.candidates);
+      return json(res, 200, { units, candidates: hr.candidates });
+    }
+    if (url.pathname === '/api/host' && req.method === 'POST') {
+      const { host } = await readBody(req);
+      const clean = sanitizeHost(host);
+      try { await hr.setTarget(clean); } catch {}
+      return json(res, 200, await statusView());
+    }
+    if (url.pathname === '/api/state') return json(res, 200, await state());
+    if (url.pathname === '/api/block') return json(res, 200, await blockView(url.searchParams.get('name')));
+    if (url.pathname === '/api/block/preset' && req.method === 'POST') {
+      const { name, preset } = await readBody(req);
+      return json(res, 200, await loadBlockPresetInPlace(name, preset));
+    }
+    if (url.pathname === '/api/block/preset/save' && req.method === 'POST') {
+      const { name, preset } = await readBody(req);
+      return json(res, 200, await saveBlockPreset(name, preset));
+    }
+    if (url.pathname === '/api/block/preset/rename' && req.method === 'POST') {
+      const { name, oldPreset, newPreset } = await readBody(req);
+      return json(res, 200, await renameBlockPreset(name, oldPreset, newPreset));
+    }
+    if (url.pathname === '/api/block/preset/delete' && req.method === 'POST') {
+      const { name, preset } = await readBody(req);
+      return json(res, 200, await deleteBlockPreset(name, preset));
+    }
+    if (url.pathname === '/api/files') {
+      return json(res, 200, await listUnitFiles(url.searchParams.get('dir'), url.searchParams.get('fileType')));
+    }
+    if (url.pathname === '/api/block/file' && req.method === 'POST') {
+      return json(res, 200, await setBlockFile(await readBody(req)));
+    }
+    if (url.pathname === '/api/setlists') return json(res, 200, await setlistsOverview());
+    if (url.pathname === '/api/setlist') return json(res, 200, await setlistDetail(url.searchParams.get('id')));
+    if (url.pathname === '/api/setlist/save' && req.method === 'POST') {
+      return json(res, 200, await saveSetlist(await readBody(req)));
+    }
+    if (url.pathname === '/api/setlist/rename' && req.method === 'POST') {
+      return json(res, 200, await renameSetlist(await readBody(req)));
+    }
+    if (url.pathname === '/api/setlist/delete' && req.method === 'POST') {
+      return json(res, 200, await deleteSetlist(await readBody(req)));
+    }
+    if (url.pathname === '/api/assign') return json(res, 200, await assignView());
+    if (url.pathname === '/api/assign/footswitch' && req.method === 'POST') {
+      const { n, props, createState2 } = await readBody(req);
+      return json(res, 200, await updateFootswitchAssign(Number(n), props, !!createState2));
+    }
+    if (url.pathname === '/api/assign/pedal' && req.method === 'POST') {
+      const { pedal, props } = await readBody(req);
+      return json(res, 200, await updatePedalAssign(Number(pedal), props));
+    }
+    if (url.pathname === '/api/globaleq') {
+      if (req.method === 'POST') return json(res, 200, await updateGlobalEq(await readBody(req)));
+      return json(res, 200, await globalEqView());
+    }
+    if (url.pathname === '/api/drums') {
+      if (req.method === 'POST') return json(res, 200, await updateDrums(await readBody(req)));
+      return json(res, 200, await drumsView());
+    }
+    if (url.pathname === '/api/set' && req.method === 'POST') {
+      const { path: p, props, real } = await readBody(req);
+      if (!WRITABLE.some((re) => re.test(p))) return json(res, 403, { error: `not writable from the UI: ${p}` });
+      await hr.setParams(p, props, { real: !!real });
+      if (p !== '/Evil/Engine/Tempo') setEdited(true);
+      return json(res, 200, { ok: true });
+    }
+    if (url.pathname === '/api/routing' && req.method === 'POST') {
+      // Chain.Routing: 0 Straight, 1 Split 3-4-3, 2 Split 5-3-3, 3 Split 7-2-3, 4 Immediate split.
+      const { routing } = await readBody(req);
+      await hr.setParams('/Evil/Engine/Patch/Chain', { Routing: routing });
+      setEdited(true);
+      return json(res, 200, { ok: true });
+    }
+    if (url.pathname === '/api/models') return json(res, 200, await modelsFor(Number(url.searchParams.get('slot'))));
+    if (url.pathname === '/api/presets') {
+      const name = url.searchParams.get('model');
+      if (!(await modelCatalog()).byModel[name]) return json(res, 400, { error: `unknown model: ${name}` });
+      return json(res, 200, { presets: await hr.call(BLOCKS, 'blockPresets', [name]) });
+    }
+    if (url.pathname === '/api/slot' && req.method === 'POST') {
+      const { slot, model, preset } = await readBody(req);
+      return json(res, 200, await placeBlock(Number(slot), model, preset));
+    }
+    if (url.pathname === '/api/move' && req.method === 'POST') {
+      const { from, to } = await readBody(req);
+      return json(res, 200, await moveBlock(Number(from), Number(to)));
+    }
+    if (url.pathname === '/api/rigs') return json(res, 200, await rigsView());
+    if (url.pathname === '/api/footswitches') return json(res, 200, await footswitches());
+    if (url.pathname === '/api/footswitch' && req.method === 'POST') {
+      const { n } = await readBody(req);
+      await pressFootswitch(n);
+      return json(res, 200, { ok: true });
+    }
+    if (url.pathname === '/api/tuner') {
+      if (req.method === 'POST') {
+        const { on } = await readBody(req);
+        await hr.setParams('/Evil/Engine/AudioCtrl/Input', { TunerOn: !!on });
+        return json(res, 200, { ok: true });
+      }
+      const [i, t] = await Promise.all([hr.get('/Evil/Engine/AudioCtrl/Input'), hr.get('/Evil/Engine/FFTCtrl')]);
+      return json(res, 200, { on: i.TunerOn, ...t });
+    }
+    if (url.pathname === '/api/rig/load' && req.method === 'POST') {
+      const { id, sr, force } = await readBody(req);
+      return json(res, 200, await loadRig(id, sr, !!force));
+    }
+    if (url.pathname === '/api/rig/step' && req.method === 'POST') {
+      const { delta, force } = await readBody(req);
+      return json(res, 200, await stepRig(Math.sign(delta) || 1, !!force));
+    }
+    if (url.pathname === '/api/rig/save' && req.method === 'POST') {
+      const { expectId } = await readBody(req);
+      // Refuse if the loaded rig changed since the user pressed Save (e.g. a footswitch).
+      const r = await hr.get(RIGS);
+      if (expectId && r.loadedID !== expectId) return json(res, 409, { error: 'the loaded rig changed; nothing was saved' });
+      return json(res, 200, await saveRig());
+    }
+    if (url.pathname === '/api/rig/saveas' && req.method === 'POST') {
+      const { name } = await readBody(req);
+      return json(res, 200, await saveRigAs(name));
+    }
+    if (url.pathname === '/api/rig/dialog' && req.method === 'POST') {
+      // Only the two answers that never write a rig. Saving isn't wired up until it's tested.
+      const { action } = await readBody(req);
+      if (!['cancel', 'discard'].includes(action)) return json(res, 400, { error: 'action must be cancel or discard' });
+      await hr.call(DIALOG, action, []);
+      return json(res, 200, { ok: true });
+    }
+    if (url.pathname === '/api/setlist/load' && req.method === 'POST') {
+      // Selecting a setlist loads its first rig; "" switches to the all-rigs view without loading.
+      const { id, force } = await readBody(req);
+      if (id && edited && !force) return json(res, 200, { needsConfirm: true });
+      await hr.call(SETLISTS, 'loadSetlist', [id ?? '', true]);
+      return json(res, 200, { ok: true });
+    }
+    // Block artwork is served by the unit itself.
+    if (url.pathname.startsWith('/img/')) {
+      const host = await hr.resolveHost();
+      const r = await fetch(`http://${host}/files/Evil/Web/Blocks/img/${url.pathname.slice(5)}`);
+      res.writeHead(r.status, { 'Content-Type': r.headers.get('content-type') ?? 'image/webp', 'Cache-Control': 'max-age=86400' });
+      return res.end(Buffer.from(await r.arrayBuffer()));
+    }
+    const page = { '/': 'index.html', '/perform': 'perform.html' }[url.pathname];
+    const file = path.join(UI_DIR, page ?? path.normalize(url.pathname));
+    if (!file.startsWith(UI_DIR)) return json(res, 404, { error: 'not found' });
+    const data = await fs.readFile(file);
+    res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] ?? 'application/octet-stream' });
+    res.end(data);
+  } catch (e) {
+    if (e.code === 'ENOENT') return json(res, 404, { error: 'not found' });
+    if (e.status) return json(res, e.status, { error: e.message });
+    json(res, e.message.includes('must be') || e.message.includes('unknown property') ? 400 : 502, { error: e.message });
+  }
+}).listen(PORT, BIND, () => {
+  const b = bridgeInfo();
+  console.log(`HeadRush UI on http://localhost:${PORT}  (unit ${unitLabel() ?? `auto-discover: ${hr.candidates.join(', ')}`})`);
+  if (b.lanEnabled && b.urls.length) {
+    console.log(`LAN Editor:   ${b.urls.join(', ')}`);
+    console.log(`LAN Perform:  ${b.performUrls.join(', ')}`);
+    console.log(`\nScan to open Perform on a phone or iPad (${b.performUrls[0]}):\n${qrTerminal(b.performUrls[0])}\n`);
+  } else if (!b.lanEnabled) {
+    console.log(`Localhost only (BIND=${BIND}). Use BIND=0.0.0.0 to allow phones/iPads on the LAN.`);
+  }
+});

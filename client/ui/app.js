@@ -1,0 +1,915 @@
+// HeadRush Control: browser side. Talks only to the local bridge (server.mjs).
+import { renderChain as renderChainDiagram, routingIcon, ROUTINGS, catInfo, catIcon, escapeHtml } from './chain.js';
+import { initConnectionPanel, initTempoPanel, initDrumsPanel, initGlobalEqPanel } from './tools.js';
+import { createAssignController } from './assign.js';
+import { createSetlistManager } from './setlists.js';
+const $ = (s) => document.querySelector(s);
+const el = (tag, attrs = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') n.className = v;
+    else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+    else if (v !== undefined && v !== null && v !== false) n.setAttribute(k, v);
+  }
+  for (const k of kids) if (k !== null && k !== undefined && k !== false) n.append(k);
+  return n;
+};
+
+const S = { state: null, selected: null, block: null, controls: new Map(), edited: false, rigs: null, browse: null };
+const post = async (url, body) => {
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error ?? `${url} failed (${r.status})`);
+  return j;
+};
+
+// ---- Formatting -------------------------------------------------------------------------
+const toReal = (c, n) => {
+  if (c.log || c.algo === 6) return c.min * Math.pow(c.max / c.min, n);
+  if (c.algo === 5) return c.min + (c.max - c.min) * n * n;
+  return c.min + (c.max - c.min) * n;
+};
+// printf subset used by the unit: "%.1f dB", "% .1f dB" (space flag), "%.0f %%".
+const fmt = (format, v) => format
+  .replace(/%([ +]?)\.(\d)f/, (_, flag, d) => (v >= 0 && flag ? (flag === '+' ? '+' : '') : '') + v.toFixed(+d))
+  .replace('%%', '%');
+const imgFor = (name) => `/img/${encodeURIComponent(name.replace(/ 2$/, ''))}.webp`;
+
+let toastTimer;
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg; t.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), 4000);
+}
+
+// ---- Writes: one in flight per parameter, newest value wins -----------------------------
+const writers = new Map();
+const recentlyEdited = new Map(); // "path.key" -> time of last local edit
+function write(path, key, value) {
+  const id = `${path}.${key}`;
+  recentlyEdited.set(id, performance.now());
+  let w = writers.get(id);
+  if (!w) writers.set(id, (w = { busy: false, next: undefined }));
+  w.next = value;
+  if (w.busy) return;
+  (async function pump() {
+    while (w.next !== undefined) {
+      const v = w.next; w.next = undefined; w.busy = true;
+      try {
+        const r = await fetch('/api/set', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path, props: { [key]: v } }) });
+        if (!r.ok) toast((await r.json()).error ?? `write failed (${r.status})`);
+      } catch (e) { toast(`write failed: ${e.message}`); }
+      w.busy = false;
+    }
+  })();
+}
+const editedRecently = (path, key) => performance.now() - (recentlyEdited.get(`${path}.${key}`) ?? -1e9) < 600;
+
+// ---- Header & chain ---------------------------------------------------------------------
+function renderHeader() {
+  const { rig, tempo } = S.state;
+  $('#rigName').textContent = rig.name;
+  $('#dirty').hidden = !(rig.dirty || S.edited);
+  if (S.rigs) $('#setlistName').textContent = S.rigs.setlist.name;
+  $('#tempo').textContent = fmt(tempo.format ?? '%.1f', tempo.real);
+}
+
+// Unit artwork is off by default: it belongs to HeadRush, is served by the unit itself, and
+// can't ship with this app. The setting is per browser.
+const showArt = () => localStorage.getItem('showArt') === '1';
+$('#showArt').checked = showArt();
+$('#showArt').addEventListener('change', (e) => {
+  localStorage.setItem('showArt', e.target.checked ? '1' : '0');
+  renderChain();
+  if (S.block) renderEditor();
+});
+
+function renderChain() {
+  renderChainDiagram($('#chain'), {
+    chain: S.state.chain, routing: S.state.routing ?? 0, selected: S.selected, showArt: showArt(), imgFor,
+    target: S.browse && !S.browse.current ? S.browse.slot : null,
+    footswitch: S.fsMap,
+    onSelect: select, onToggle: (s) => setOn(s, !s.on), onEmpty: (n) => openBrowser(n), onMove: moveBlock,
+  });
+  renderRoutingButton();
+}
+
+// ---- Signal path ------------------------------------------------------------------------
+function renderRoutingButton() {
+  const r = ROUTINGS[S.state.routing ?? 0] ?? ROUTINGS[0];
+  $('#routingBtn').replaceChildren(routingIcon(r.id), el('span', {}, r.name));
+}
+function openRoutingMenu() {
+  const menu = $('#routingMenu');
+  menu.replaceChildren(...ROUTINGS.map((r) => el('button', {
+    class: r.id === S.state.routing ? 'current' : '',
+    onclick: () => { menu.hidden = true; setRouting(r.id); },
+  }, routingIcon(r.id, 1.3), el('span', {}, r.name))));
+  menu.hidden = false;
+}
+async function setRouting(id) {
+  if (id === S.state.routing) return;
+  const prev = S.state.routing;
+  S.state.routing = id; renderChain();
+  try { await post('/api/routing', { routing: id }); }
+  catch (e) { S.state.routing = prev; renderChain(); toast(e.message); }
+}
+$('#routingBtn').addEventListener('click', (e) => {
+  e.stopPropagation();
+  if ($('#routingMenu').hidden) openRoutingMenu(); else $('#routingMenu').hidden = true;
+});
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('.routing-wrap')) $('#routingMenu').hidden = true;
+  if (!e.target.closest('.preset-wrap')) document.querySelectorAll('.preset-menu').forEach((m) => { m.hidden = true; });
+});
+
+function setOn(slot, on) {
+  slot.on = on;
+  write(slot.path, 'On', on);
+  renderChain();
+  if (S.block?.path === slot.path) { S.block.on = on; renderBypass(); }
+}
+
+// ---- Editor -----------------------------------------------------------------------------
+async function select(name) {
+  S.browse = null;
+  assignCtrl.close();
+  setlistMgr.close();
+  $('#assignBtn').classList.remove('playing');
+  S.selected = name;
+  renderChain();
+  const r = await fetch(`/api/block?name=${encodeURIComponent(name)}`);
+  if (!r.ok) return toast(`could not read ${name}`);
+  S.block = await r.json();
+  renderEditor();
+}
+
+function renderBypass() {
+  const b = $('#bypassBtn');
+  if (!b) return;
+  b.hidden = typeof S.block.on !== 'boolean'; // In, Out and Mix have no bypass
+  b.classList.toggle('on', !!S.block.on);
+  b.textContent = S.block.on ? 'On' : 'Bypassed';
+}
+
+function renderEditor() {
+  const b = S.block;
+  S.controls.clear();
+  const io = ['Input', 'Output', 'Mix'].includes(b.name);
+  const badge = el('div', { class: 'cat-badge' });
+  if (io) badge.textContent = { Input: 'IN', Output: 'OUT', Mix: 'MIX' }[b.name];
+  else { badge.innerHTML = catIcon(b.category); badge.style.setProperty('--cat', catInfo(b.category)[1]); }
+  const slot = S.state.chain.find((s) => s.path === b.path);
+  const r = ROUTINGS[S.state.routing ?? 0];
+  const pathOf = (n) => (r.a.includes(n) ? 'Path A' : r.b.includes(n) ? 'Path B' : '');
+  const sub = io
+    ? { Input: 'Signal input', Output: 'Signal output', Mix: 'Merge of paths A and B' }[b.name]
+    : [slot && `Slot ${slot.slot}`, slot && pathOf(slot.slot), b.category, S.fsMap?.[b.name], b.preset && `Preset: ${b.preset}`].filter(Boolean).join(' · ');
+  const presetSel = slot ? buildPresetPicker(b) : null;
+  const head = el('div', { class: 'ed-head' },
+    showArt() && !io ? el('img', { src: imgFor(b.name), alt: '' }) : badge,
+    el('div', {}, el('h2', {}, b.name), el('div', { class: 'sub preset' }, sub)),
+    el('div', { class: 'spacer' }),
+    slot ? el('div', { class: 'ed-actions' },
+      presetSel,
+      el('button', { class: 'ghost', title: 'Put a different model in this slot', onclick: () => openBrowser(slot.slot) }, 'Change model'),
+      el('button', { class: 'ghost danger', title: 'Empty this slot', onclick: () => removeBlock(slot) }, 'Remove')) : '',
+    el('button', { id: 'bypassBtn', class: 'bypass', onclick: () => {
+      const slot = S.state.chain.find((s) => s.path === b.path);
+      if (slot) setOn(slot, !b.on); else { b.on = !b.on; write(b.path, 'On', b.on); renderBypass(); }
+    } }));
+  const groups = b.groups.flatMap((g) => [el('div', { class: 'label group-title' }, g.title), el('div', { class: 'controls' }, ...g.controls.map(control))]);
+  $('#editor').replaceChildren(head, ...groups);
+  renderBypass();
+}
+
+function buildPresetPicker(b) {
+  const base = b.name.replace(/ 2$/, '');
+  const sel = el('select', { class: 'preset-select', title: 'Load a preset for this block', 'aria-label': 'Block preset' });
+  const isCustom = !!b.preset && !b.preset.startsWith('+');
+  const fill = (presets) => {
+    const cur = b.preset || '';
+    const opts = [el('option', { value: '' }, cur ? `Preset: ${cur}` : 'Load preset…')];
+    for (const p of presets) {
+      const opt = el('option', { value: p }, p);
+      if (p === cur) opt.selected = true;
+      opts.push(opt);
+    }
+    sel.replaceChildren(...opts);
+    sel.disabled = !presets.length;
+    if (!presets.length) sel.replaceChildren(el('option', { value: '' }, 'No presets'));
+  };
+  sel.addEventListener('change', async () => {
+    const preset = sel.value;
+    if (!preset) return;
+    sel.disabled = true;
+    try {
+      S.block = await post('/api/block/preset', { name: b.name, preset });
+      toast2(`Loaded preset “${preset}”`);
+      renderEditor();
+    } catch (e) {
+      toast(e.message);
+      sel.disabled = false;
+    }
+  });
+  const cached = presetCache.get(base);
+  if (cached) fill(cached);
+  else {
+    sel.replaceChildren(el('option', { value: '' }, b.preset ? `Preset: ${b.preset}` : 'Presets…'));
+    fetch(`/api/presets?model=${encodeURIComponent(base)}`)
+      .then((r) => (r.ok ? r.json() : { presets: [] }))
+      .then(({ presets = [] }) => {
+        presetCache.set(base, presets);
+        if (S.block?.path === b.path) fill(presets);
+      })
+      .catch(() => {});
+  }
+
+  // Save / Rename / Delete custom block presets
+  const menu = el('div', { class: 'preset-menu', hidden: '' },
+    el('button', { onclick: () => { menu.hidden = true; saveBlockPreset(b); } }, 'Save preset…'),
+    el('button', {
+      disabled: isCustom ? undefined : '',
+      title: isCustom ? `Rename “${b.preset}”` : 'Select a custom preset (non-"+") to rename',
+      onclick: () => { menu.hidden = true; renameBlockPreset(b); },
+    }, 'Rename preset…'),
+    el('button', {
+      class: 'danger',
+      disabled: isCustom ? undefined : '',
+      title: isCustom ? `Delete “${b.preset}”` : 'Factory presets cannot be deleted',
+      onclick: () => { menu.hidden = true; deleteBlockPreset(b); },
+    }, 'Delete preset…'));
+  const menuBtn = el('button', {
+    class: 'ghost icon-btn',
+    title: 'Save, rename, or delete block presets',
+    'aria-label': 'Preset actions',
+    onclick: (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; },
+  }, '⋯');
+  const wrap = el('div', { class: 'preset-wrap' }, sel, menuBtn, menu);
+  return wrap;
+}
+
+async function saveBlockPreset(b) {
+  const base = b.name.replace(/ 2$/, '');
+  let res;
+  const c = await modal(`Save ${b.name} preset`,
+    'Saves this block’s current settings as a reusable user preset on the unit.',
+    [{ label: 'Cancel' }, {
+      label: 'Save preset', primary: true,
+      run: async (val) => { res = await post('/api/block/preset/save', { name: b.name, preset: val }); },
+    }],
+    { input: b.preset && !b.preset.startsWith('+') ? b.preset : '' });
+  if (c === 'Save preset' && res) {
+    presetCache.set(base, res.presets);
+    S.block = res.block;
+    renderEditor();
+    toast2(`Saved preset “${res.preset}”`);
+  }
+}
+
+async function renameBlockPreset(b) {
+  const base = b.name.replace(/ 2$/, '');
+  const oldPreset = b.preset;
+  let res;
+  const c = await modal(`Rename preset “${oldPreset}”`,
+    'Enter a new name for this user preset.',
+    [{ label: 'Cancel' }, {
+      label: 'Rename', primary: true,
+      run: async (val) => { res = await post('/api/block/preset/rename', { name: b.name, oldPreset, newPreset: val }); },
+    }],
+    { input: oldPreset });
+  if (c === 'Rename' && res) {
+    presetCache.set(base, res.presets);
+    S.block = res.block;
+    renderEditor();
+    toast2(`Renamed preset to “${res.preset}”`);
+  }
+}
+
+async function deleteBlockPreset(b) {
+  const base = b.name.replace(/ 2$/, '');
+  const preset = b.preset;
+  let res;
+  const c = await modal(`Delete preset “${preset}”?`,
+    `Permanently removes the user preset “${preset}” for ${base} from the unit.`,
+    [{ label: 'Cancel' }, {
+      label: 'Delete', danger: true,
+      run: async () => { res = await post('/api/block/preset/delete', { name: b.name, preset }); },
+    }]);
+  if (c === 'Delete' && res) {
+    presetCache.set(base, res.presets);
+    S.block = res.block;
+    renderEditor();
+    toast2(`Deleted preset “${preset}”`);
+  }
+}
+
+function control(c) {
+  if (c.kind === 'number') return knob(c);
+  if (c.kind === 'choice') {
+    const sel = el('select', { onchange: () => { c.value = +sel.value; write(S.block.path, c.key, c.value); } },
+      ...c.options.map((o, i) => { const opt = el('option', { value: String(c.min + i) }, o); return opt; }));
+    sel.value = String(c.value);
+    S.controls.set(c.key, (v) => { c.value = v; sel.value = String(v); });
+    return el('label', { class: 'choice' }, el('span', { class: 'label' }, c.label), sel);
+  }
+  if (c.kind === 'file') {
+    const nameEl = el('span', { class: 'file-label' }, c.value || 'Choose file…');
+    const btn = el('button', {
+      class: `file-btn ${c.value ? '' : 'empty'}`,
+      title: c.fullPath || `Browse ${c.startPath || 'files'}`,
+      onclick: () => openFileBrowser(S.block.path, c),
+    }, nameEl, el('span', { class: 'file-tag' }, 'Browse'));
+    S.controls.set(c.key, (v) => {
+      c.fullPath = String(v ?? '');
+      c.value = c.fullPath ? c.fullPath.split('/').pop() : '';
+      nameEl.textContent = c.value || 'Choose file…';
+      btn.title = c.fullPath || `Browse ${c.startPath || 'files'}`;
+      btn.classList.toggle('empty', !c.value);
+    });
+    return el('div', { class: 'file' }, el('span', { class: 'label' }, c.label), btn);
+  }
+  const [offText, onText] = c.states ?? ['Off', 'On'];
+  const btn = el('button', { onclick: () => { c.value = !c.value; paint(); write(S.block.path, c.key, c.value); } });
+  const paint = () => { btn.classList.toggle('on', !!c.value && !c.states); btn.textContent = c.value ? onText : offText; };
+  paint();
+  S.controls.set(c.key, (v) => { c.value = v; paint(); });
+  return el('div', { class: 'toggle' }, el('span', { class: 'label' }, c.label), btn);
+}
+
+// Rotary knob: drag up/down (Shift for fine), scroll wheel, double-click for default.
+function knob(c) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 64 64');
+  const R = 26, CX = 32, CY = 32, START = 135, SWEEP = 270;
+  const pt = (deg, r = R) => [CX + r * Math.cos((deg * Math.PI) / 180), CY + r * Math.sin((deg * Math.PI) / 180)];
+  const arcPath = (a0, a1) => { const [x0, y0] = pt(a0), [x1, y1] = pt(a1); return `M${x0},${y0} A${R},${R} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1},${y1}`; };
+  const mk = (tag, attrs) => { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); svg.append(n); return n; };
+  mk('path', { d: arcPath(START, START + SWEEP), class: 'track', fill: 'none', 'stroke-width': 5, 'stroke-linecap': 'round' });
+  const arc = mk('path', { class: 'arc', fill: 'none', 'stroke-width': 5, 'stroke-linecap': 'round' });
+  mk('circle', { cx: CX, cy: CY, r: 18, class: 'cap', 'stroke-width': 1 });
+  const needle = mk('line', { class: 'needle', 'stroke-width': 2.5, 'stroke-linecap': 'round' });
+  const val = el('span', { class: 'val' });
+  const wrap = el('div', { class: 'knob', title: `${c.label}: drag, scroll, or double-click to reset` }, svg, val, el('span', { class: 'lbl' }, c.label));
+
+  const paint = () => {
+    const a = START + SWEEP * c.value;
+    arc.setAttribute('d', c.value > 0.002 ? arcPath(START, a) : '');
+    const [x0, y0] = pt(a, 6), [x1, y1] = pt(a, 16);
+    needle.setAttribute('x1', x0); needle.setAttribute('y1', y0); needle.setAttribute('x2', x1); needle.setAttribute('y2', y1);
+    val.textContent = fmt(c.format, toReal(c, c.value));
+  };
+  const setValue = (n) => {
+    n = Math.min(1, Math.max(0, n));
+    if (Math.abs(n - c.value) < 1e-6) return;
+    c.value = n; paint(); write(S.block.path, c.key, n);
+  };
+
+  let drag = null;
+  svg.addEventListener('pointerdown', (e) => { drag = { y: e.clientY, v: c.value }; svg.setPointerCapture(e.pointerId); wrap.classList.add('busy'); });
+  svg.addEventListener('pointermove', (e) => { if (drag) setValue(drag.v + (drag.y - e.clientY) * (e.shiftKey ? 0.001 : 0.005)); });
+  const end = () => { drag = null; wrap.classList.remove('busy'); };
+  svg.addEventListener('pointerup', end);
+  svg.addEventListener('pointercancel', end);
+  svg.addEventListener('wheel', (e) => { e.preventDefault(); setValue(c.value - Math.sign(e.deltaY) * (e.shiftKey ? 0.002 : 0.01)); }, { passive: false });
+  svg.addEventListener('dblclick', () => { if (typeof c.def === 'number') setValue(c.def); });
+
+  S.controls.set(c.key, (v) => { if (!drag) { c.value = v; paint(); } });
+  paint();
+  return wrap;
+}
+
+// ---- Block File Browser (NAM, Amp Clones, SuperClones, IRs, Reverbs) --------------------
+const fileBrowser = { blockPath: null, ctrl: null, dir: '', listing: null };
+
+function closeFileBrowser() { $('#fileModal').hidden = true; }
+$('#fileModalClose').addEventListener('click', closeFileBrowser);
+$('#fileCancelBtn').addEventListener('click', closeFileBrowser);
+$('#fileModal').addEventListener('click', (e) => { if (e.target === $('#fileModal')) closeFileBrowser(); });
+$('#fileFilter').addEventListener('input', () => renderFileBrowser());
+$('#fileClearBtn').addEventListener('click', () => pickBlockFile(''));
+
+async function openFileBrowser(blockPath, ctrl) {
+  fileBrowser.blockPath = blockPath;
+  fileBrowser.ctrl = ctrl;
+  const startDir = ctrl.fullPath && ctrl.fullPath.includes('/')
+    ? ctrl.fullPath.slice(0, ctrl.fullPath.lastIndexOf('/'))
+    : (ctrl.startPath || '');
+  $('#fileModalTitle').textContent = `${ctrl.label} · ${ctrl.startPath || 'Files'}`;
+  $('#fileFilter').value = '';
+  $('#fileModal').hidden = false;
+  await loadFileDir(startDir);
+  $('#fileFilter').focus();
+}
+
+async function loadFileDir(dir) {
+  fileBrowser.dir = dir;
+  fileBrowser.listing = null;
+  renderFileBrowser();
+  try {
+    const r = await fetch(`/api/files?dir=${encodeURIComponent(dir)}&fileType=${encodeURIComponent(fileBrowser.ctrl.fileType)}`);
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error ?? 'could not list files');
+    if (fileBrowser.dir !== dir) return;
+    fileBrowser.listing = j;
+    renderFileBrowser();
+  } catch (e) {
+    toast(e.message);
+    $('#fileList').replaceChildren(el('div', { class: 'placeholder' }, e.message));
+  }
+}
+
+async function pickBlockFile(filePath) {
+  const { blockPath, ctrl } = fileBrowser;
+  try {
+    const res = await post('/api/block/file', { path: blockPath, key: ctrl.key, filePath });
+    S.controls.get(ctrl.key)?.(res.filePath);
+    closeFileBrowser();
+    toast2(res.value ? `Loaded ${res.value}` : `Cleared ${ctrl.label}`);
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+function renderFileBrowser() {
+  const parts = fileBrowser.dir.split('/').filter(Boolean);
+  $('#fileBreadcrumbs').replaceChildren(...parts.flatMap((part, i) => {
+    const target = parts.slice(0, i + 1).join('/');
+    const btn = el('button', {
+      class: `crumb ${i === parts.length - 1 ? 'current' : ''}`,
+      onclick: () => loadFileDir(target),
+    }, part);
+    return i === 0 ? [btn] : [el('span', { class: 'crumb-sep' }, '/'), btn];
+  }));
+
+  if (!fileBrowser.listing) {
+    $('#fileList').replaceChildren(el('div', { class: 'placeholder' }, 'Loading…'));
+    return;
+  }
+  const q = $('#fileFilter').value.trim().toLowerCase();
+  const { folders, files } = fileBrowser.listing;
+  const fFolders = folders.filter((f) => !q || f.toLowerCase().includes(q));
+  const fFiles = files.filter((f) => !q || f.toLowerCase().includes(q));
+  const curFull = fileBrowser.ctrl?.fullPath ?? '';
+
+  const rows = [
+    ...fFolders.map((name) => el('button', {
+      class: 'file-row folder',
+      onclick: () => { $('#fileFilter').value = ''; loadFileDir(`${fileBrowser.dir}/${name}`); },
+    }, el('span', { class: 'f-ic' }, '▸'), el('span', {}, name), el('span', { class: 'hint' }, 'Folder'))),
+    ...fFiles.map((name) => {
+      const full = `${fileBrowser.dir}/${name}`;
+      const active = full === curFull;
+      return el('button', {
+        class: `file-row ${active ? 'current' : ''}`,
+        onclick: () => pickBlockFile(full),
+      }, el('span', { class: 'f-ic' }, active ? '●' : '·'), el('span', {}, name), active ? el('span', { class: 'in-slot' }, 'loaded') : null);
+    }),
+  ];
+  $('#fileList').replaceChildren(...(rows.length ? rows : [el('div', { class: 'placeholder' }, q ? 'No matching files or folders.' : 'Empty folder.')]));
+}
+
+// ---- Model browser ----------------------------------------------------------------------
+// Pick a category, then a model, then a preset to start from; the block lands in the slot
+// switched on. The unit marks models it can't add to this slot (already used twice, or not
+// enough DSP), and those are shown greyed out.
+const BLANK_START = { IR: 'Load IR', 'IR (1024)': 'Load IR', 'C-Verb': 'Load Reverb', 'Neural Amp Modeler': 'Load NAM',
+  'Amp Clone': 'Load Amp Clone', 'Pedal Clone': 'Load Pedal Clone', SuperClone: 'Load SuperClone' };
+const presetCache = new Map();
+
+async function openBrowser(slot) {
+  assignCtrl.close();
+  setlistMgr.close();
+  $('#assignBtn').classList.remove('playing');
+  const current = S.state.chain.find((s) => s.slot === slot && s.path) ?? null;
+  S.browse = { slot, current, models: null, category: null, model: null, presets: null, q: '' };
+  S.selected = current?.name ?? null;
+  renderChain();
+  renderBrowser();
+  try {
+    const r = await fetch(`/api/models?slot=${slot}`);
+    if (r.status === 404) throw new Error('The bridge is running older code without the model browser. Restart server.mjs.');
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? 'could not read the model list');
+    if (S.browse?.slot !== slot) return;
+    S.browse.models = await r.json();
+    const cats = S.browse.models.categories;
+    const base = current?.name.replace(/ 2$/, '');
+    S.browse.category = (base && cats.find((c) => c.blocks.some((m) => m.name === base))?.name) ?? cats[0]?.name;
+    renderBrowser();
+    if (base) pickModel(base);
+  } catch (e) {
+    toast(e.message);
+    if (S.browse?.slot === slot) { S.browse.error = e.message; renderBrowser(); }
+  }
+}
+
+// Drag and drop in the chain. The block keeps its settings; see moveBlock in server.mjs for
+// how blocks already in the way shift along.
+async function moveBlock(from, to) {
+  const moving = S.state.chain.find((s) => s.slot === from);
+  try {
+    const r = await fetch('/api/move', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ from, to }) });
+    if (r.status === 404) throw new Error('The bridge is running older code without drag and drop. Restart server.mjs.');
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error ?? `move failed (${r.status})`);
+    S.browse = null;
+    if (moving?.name) S.selected = moving.name;
+    await refresh();
+  } catch (e) { toast(e.message); }
+}
+
+function closeBrowser() {
+  const b = S.browse;
+  S.browse = null;
+  if (b?.current) return select(b.current.name);
+  S.selected = null;
+  renderChain();
+  $('#editor').replaceChildren(el('div', { class: 'empty' }, 'Select a block in the chain to edit it.'));
+}
+
+async function pickModel(name) {
+  const b = S.browse;
+  b.model = name; b.presets = presetCache.get(name) ?? null;
+  renderBrowser();
+  if (b.presets) return;
+  try {
+    const r = await fetch(`/api/presets?model=${encodeURIComponent(name)}`);
+    const { presets = [] } = await r.json();
+    presetCache.set(name, presets);
+    if (S.browse === b && b.model === name) { b.presets = presets; renderBrowser(); }
+  } catch (e) { toast(e.message); }
+}
+
+async function place(model, preset) {
+  const b = S.browse;
+  try {
+    const res = await post('/api/slot', { slot: b.slot, model, preset });
+    S.browse = null;
+    S.selected = res.name;
+    toast2(`${res.name} added to slot ${b.slot}`);
+    await refresh();
+  } catch (e) { toast(e.message); }
+}
+
+async function removeBlock(slot) {
+  try {
+    await post('/api/slot', { slot: slot.slot, model: null });
+    S.browse = null; S.selected = null; S.block = null;
+    $('#editor').replaceChildren(el('div', { class: 'empty' }, `Removed ${slot.name} from slot ${slot.slot}. Click the empty slot to add a block.`));
+    await refresh();
+  } catch (e) { toast(e.message); }
+}
+
+function renderBrowser() {
+  const b = S.browse;
+  const route = ROUTINGS[S.state.routing ?? 0];
+  const pathOf = route.a.includes(b.slot) ? ' · Path A' : route.b.includes(b.slot) ? ' · Path B' : '';
+  const search = el('input', { type: 'search', placeholder: 'Search all models', autocomplete: 'off' });
+  search.value = b.q;
+  search.addEventListener('input', () => { b.q = search.value; renderLists(); });
+  const head = el('div', { class: 'browser-head' },
+    el('div', {}, el('h2', {}, b.current ? `Replace ${b.current.name}` : 'Add a block'),
+      el('div', { class: 'sub' }, `Slot ${b.slot}${pathOf} · choose a model, then a preset to start from`)),
+    el('div', { class: 'spacer' }), search,
+    el('button', { class: 'ghost', onclick: closeBrowser }, 'Cancel'));
+  const cols = el('div', { class: 'browser' });
+  $('#editor').replaceChildren(head, cols);
+  renderLists();
+  if (!b.q) search.focus({ preventScroll: true });
+
+  function renderLists() {
+    if (!b.models) return cols.replaceChildren(el('div', { class: 'col' }, el('div', { class: 'placeholder' }, b.error ?? 'Loading models…')));
+    const cats = b.models.categories;
+    const inSlot = b.current?.name.replace(/ 2$/, '');
+    const item = (cls, iconCat, label, extra, onclick, disabled) => {
+      const btn = el('button', { class: `item ${cls}`, onclick });
+      btn.style.setProperty('--cat', catInfo(iconCat)[1]);
+      btn.innerHTML = `${iconCat !== null ? `<span class="ic">${catIcon(iconCat)}</span>` : ''}<span>${escapeHtml(label)}</span>${extra}`;
+      if (disabled) { btn.disabled = true; btn.title = 'The unit can’t add this model to this slot: it’s already in the rig twice, or there isn’t enough DSP'; }
+      return btn;
+    };
+    const modelItem = (m, cat) => item(m.name === b.model ? 'current' : '', cat, m.display,
+      m.name === inSlot ? '<span class="in-slot">in this slot</span>' : !m.enabled ? '<span class="hint">unavailable</span>' : '',
+      () => pickModel(m.name), !m.enabled && m.name !== inSlot);
+
+    const catCol = el('div', { class: 'col' }, el('div', { class: 'col-title' }, 'Category'),
+      ...cats.map((c) => item(c.name === b.category && !b.q ? 'current' : '', c.name, c.display, '',
+        () => { b.category = c.name; b.q = ''; renderBrowser(); })));
+
+    const q = b.q.trim().toLowerCase();
+    const list = q
+      ? cats.flatMap((c) => c.blocks.filter((m) => m.display.toLowerCase().includes(q) || m.name.toLowerCase().includes(q)).map((m) => modelItem(m, c.name)))
+      : (cats.find((c) => c.name === b.category)?.blocks ?? []).map((m) => modelItem(m, b.category));
+    const modelCol = el('div', { class: 'col' }, el('div', { class: 'col-title' }, q ? `Results (${list.length})` : 'Model'),
+      ...(list.length ? list : [el('div', { class: 'placeholder' }, 'No models match.')]));
+
+    const presetCol = el('div', { class: 'col' }, el('div', { class: 'col-title' }, b.model ? `Start from · ${b.model}` : 'Preset'));
+    if (!b.model) presetCol.append(el('div', { class: 'placeholder' }, 'Choose a model.'));
+    else if (!b.presets) presetCol.append(el('div', { class: 'placeholder' }, 'Loading presets…'));
+    else {
+      const enabled = cats.some((c) => c.blocks.some((m) => m.name === b.model && (m.enabled || m.name === inSlot)));
+      if (!b.presets.length || BLANK_START[b.model]) {
+        presetCol.append(item('blank', null, BLANK_START[b.model] ?? 'Default settings', '', () => place(b.model, ''), !enabled));
+      }
+      presetCol.append(...b.presets.map((p) => item('', null, p, '', () => place(b.model, p), !enabled)));
+    }
+    cols.replaceChildren(catCol, modelCol, presetCol);
+  }
+}
+
+// ---- Modal ------------------------------------------------------------------------------
+// actions: [{label, danger?, primary?, run?(inputValue)}]. If run throws, its message is shown
+// and the modal stays open. Resolves with the chosen label. opts.input = initial text field value.
+function modal(title, text, actions, opts = {}) {
+  return new Promise((resolve) => {
+    const input = $('#modalInput'), err = $('#modalError');
+    $('#modalTitle').textContent = title;
+    $('#modalText').textContent = text;
+    err.hidden = true;
+    input.hidden = opts.input === undefined;
+    input.value = opts.input ?? '';
+    const buttons = actions.map((a) => el('button', {
+      class: a.danger ? 'danger' : a.primary ? 'primary' : '',
+      onclick: async () => {
+        if (a.run) {
+          buttons.forEach((b) => (b.disabled = true));
+          try { await a.run(input.value); }
+          catch (e) { err.textContent = e.message; err.hidden = false; buttons.forEach((b) => (b.disabled = false)); return; }
+        }
+        closeModal(); resolve(a.label);
+      },
+    }, a.label));
+    $('#modalActions').replaceChildren(...buttons);
+    input.onkeydown = (e) => { if (e.key === 'Enter') buttons.find((b) => b.className === 'primary')?.click(); };
+    $('#modal').hidden = false;
+    if (!input.hidden) { input.focus(); input.select(); }
+  });
+}
+const closeModal = () => { $('#modal').hidden = true; };
+
+// ---- Rigs -------------------------------------------------------------------------------
+async function loadRigs() {
+  const r = await fetch('/api/rigs');
+  if (!r.ok) return;
+  S.rigs = await r.json();
+  S.edited = S.rigs.edited;
+  renderRigs();
+  if (S.state) renderHeader();
+}
+
+function renderRigs() {
+  const v = S.rigs;
+  const sel = $('#setlistSelect');
+  sel.replaceChildren(el('option', { value: '' }, 'All rigs'),
+    ...v.setlists.map((s) => el('option', { value: s.id }, `${s.name} (${s.count})`)));
+  sel.value = v.setlist.id;
+  const q = $('#rigSearch').value.trim().toLowerCase();
+  $('#rigList').replaceChildren(...v.rigs
+    .map((r, i) => ({ ...r, i }))
+    .filter((r) => !q || r.name.toLowerCase().includes(q))
+    .map((r) => el('li', {
+      class: r.id === v.loaded.id && r.sr === (v.loaded.sr ?? '') ? 'loaded' : '',
+      onclick: () => { closeDrawer(); switchRig(() => post('/api/rig/load', { id: r.id, sr: r.sr, force: S.force })); },
+    }, el('span', { class: 'n' }, String(r.i + 1)), el('span', {}, r.name))));
+}
+
+// Every way of changing rig goes through here so unsaved edits are never lost silently.
+async function switchRig(request) {
+  try {
+    S.force = false;
+    let res = await request();
+    if (res.needsConfirm) {
+      const name = S.state?.rig.name ?? 'this rig';
+      const c = await modal('Save your edits first?',
+        `You changed parameters on “${name}” from here. The unit doesn’t count those as unsaved, so switching rigs would throw them away without asking.`,
+        [{ label: 'Keep editing' },
+         { label: 'Discard and switch', danger: true },
+         { label: 'Save and switch', primary: true, run: () => post('/api/rig/save', { expectId: S.rigs?.loaded.id }) }]);
+      if (c === 'Keep editing') return;
+      S.force = true;
+      res = await request();
+      S.force = false;
+    }
+    if (res.dialog) await unitSaveDialog();
+  } catch (e) { toast(e.message); }
+}
+
+let dialogOpen = false;
+async function unitSaveDialog() {
+  if (dialogOpen) return;
+  dialogOpen = true;
+  const c = await modal('The rig has unsaved changes',
+    'The unit is asking whether to keep the changes to this rig before switching. Saving from here isn’t supported yet, so save on the unit itself if you want to keep them.',
+    [{ label: 'Cancel' }, { label: 'Discard and switch', danger: true }]);
+  dialogOpen = false;
+  try { await post('/api/rig/dialog', { action: c === 'Cancel' ? 'cancel' : 'discard' }); } catch (e) { toast(e.message); }
+}
+
+const step = (delta) => switchRig(() => post('/api/rig/step', { delta, force: S.force }));
+
+async function saveCurrent() {
+  const name = S.state?.rig.name;
+  if (!name) return;
+  const c = await modal(`Save “${name}”?`,
+    'This overwrites the rig on the unit with its current settings. It can’t be undone from here.',
+    [{ label: 'Cancel' }, { label: 'Save', primary: true, run: () => post('/api/rig/save', { expectId: S.rigs?.loaded.id }) }]);
+  if (c === 'Save') toast2(`Saved “${name}”`);
+}
+
+async function saveAs() {
+  const where = S.rigs?.setlist.id ? ` It will also be added to the “${S.rigs.setlist.name}” setlist.` : '';
+  let saved;
+  const c = await modal('Save as a new rig',
+    `Saves the current settings as a new rig and loads it. The original rig is left as it was.${where}`,
+    [{ label: 'Cancel' }, { label: 'Save', primary: true, run: async (v) => { saved = (await post('/api/rig/saveas', { name: v })).name; } }],
+    { input: `${S.state?.rig.name ?? 'Rig'} copy` });
+  if (c === 'Save') toast2(`Saved new rig “${saved}”`);
+}
+
+function toast2(msg) { const t = $('#toast'); t.classList.add('ok'); toast(msg); setTimeout(() => t.classList.remove('ok'), 4000); }
+
+$('#saveRig').addEventListener('click', saveCurrent);
+$('#saveRigAs').addEventListener('click', saveAs);
+
+function openDrawer() { $('#drawer').hidden = false; $('#scrim').hidden = false; loadRigs(); $('#rigSearch').focus(); }
+function closeDrawer() { $('#drawer').hidden = true; $('#scrim').hidden = true; }
+
+$('#openRigs').addEventListener('click', openDrawer);
+$('#closeRigs').addEventListener('click', closeDrawer);
+$('#scrim').addEventListener('click', closeDrawer);
+$('#prevRig').addEventListener('click', () => step(-1));
+$('#nextRig').addEventListener('click', () => step(1));
+$('#rigSearch').addEventListener('input', renderRigs);
+$('#setlistSelect').addEventListener('change', (e) => {
+  const id = e.target.value;
+  switchRig(() => post('/api/setlist/load', { id, force: S.force })).then(loadRigs);
+});
+document.addEventListener('keydown', (e) => {
+  if (!$('#fileModal').hidden) { if (e.key === 'Escape') closeFileBrowser(); return; }
+  if (!$('#modal').hidden) return;
+  if (e.key === 'Escape') {
+    if (setlistMgr.isOpen && $('#drawer').hidden) {
+      setlistMgr.close();
+      $('#editor').replaceChildren(el('div', { class: 'empty' }, 'Select a block in the chain to edit it.'));
+      return;
+    }
+    if (assignCtrl.isOpen && $('#drawer').hidden) {
+      assignCtrl.close(); $('#assignBtn').classList.remove('playing');
+      $('#editor').replaceChildren(el('div', { class: 'empty' }, 'Select a block in the chain to edit it.'));
+      return;
+    }
+    if (S.browse && $('#drawer').hidden) return closeBrowser();
+    return closeDrawer();
+  }
+  if (e.target.matches('input, select, textarea')) return;
+  if (e.key === 'ArrowLeft') step(-1);
+  if (e.key === 'ArrowRight') step(1);
+});
+
+// ---- Live updates -----------------------------------------------------------------------
+let refreshTimer;
+async function refresh() {
+  const r = await fetch('/api/state');
+  if (!r.ok) { toast('could not read the unit'); return; }
+  S.state = await r.json();
+  // Footswitch badges: toggle-mode switches that control a block.
+  const fs = await fetch('/api/footswitches').then((x) => (x.ok ? x.json() : [])).catch(() => []);
+  S.fsMap = {};
+  for (const f of fs) {
+    if (f.mode !== 'toggle' || !f.module || f.module === 'Unassigned') continue;
+    S.fsMap[f.module] = S.fsMap[f.module] ? `${S.fsMap[f.module]} FS${f.n}` : `FS${f.n}`;
+  }
+  renderHeader();
+  const fixed = ['Input', 'Output', 'Mix'];
+  if (S.selected && !fixed.includes(S.selected) && !S.state.chain.some((s) => s.name === S.selected)) { S.selected = null; S.block = null; $('#editor').replaceChildren(el('div', { class: 'empty' }, 'Select a block in the chain to edit it.')); }
+  if (S.browse) {
+    // Keep the browser open unless its slot changed underneath it.
+    const now = S.state.chain.find((s) => s.slot === S.browse.slot && s.path) ?? null;
+    if ((now?.name ?? null) !== (S.browse.current?.name ?? null)) {
+      S.browse = null;
+      if (!S.selected) $('#editor').replaceChildren(el('div', { class: 'empty' }, 'Select a block in the chain to edit it.'));
+    }
+  }
+  renderChain();
+  if (assignCtrl.isOpen) assignCtrl.refreshSoon();
+  else if (!setlistMgr.isOpen && !S.browse && S.selected) select(S.selected);
+}
+let reselectTimer;
+const reselectSoon = () => { clearTimeout(reselectTimer); reselectTimer = setTimeout(() => { if (S.selected && !S.browse) select(S.selected); }, 150); };
+const refreshSoon = () => { clearTimeout(refreshTimer); refreshTimer = setTimeout(refresh, 250); };
+let rigsTimer;
+const loadRigsSoon = () => { clearTimeout(rigsTimer); rigsTimer = setTimeout(loadRigs, 250); };
+
+function onChange({ path, prop, value }) {
+  if (!S.state) return;
+  if (path === '/Evil/API/Rigs') {
+    if (prop === 'dirty') { S.state.rig.dirty = value; renderHeader(); }
+    if (prop === 'loadedID' || prop === 'loadedName') refreshSoon();
+    if (['loadedID', 'loadedSrID', 'RigIds'].includes(prop)) loadRigsSoon();
+    return;
+  }
+  if (path === '/Evil/API/Setlists') return loadRigsSoon();
+  if (path === '/Evil/API/RigSaveDialog' && prop === 'displayDialog') {
+    if (value) unitSaveDialog(); else if (dialogOpen) { closeModal(); dialogOpen = false; }
+    return;
+  }
+  if (path === '/Evil/Engine/Patch/Chain' && (prop.startsWith('ModuleType') || prop === 'Routing')) return refreshSoon();
+  if (path === '/Evil/Engine/FootSwitch') {
+    assignCtrl.refreshSoon();
+    if (/^(Module|ModeNew)\d$/.test(prop)) return refreshSoon();
+    return;
+  }
+  if (path === '/Evil/Engine/Pedal1' || path === '/Evil/Engine/Pedal2') { assignCtrl.refreshSoon(); return; }
+  if (path === '/Evil/Engine/GlobalEQMain' || path === '/Evil/Engine/GlobalEQAmp') { eqPanel.onChange(path, prop, value); return; }
+  if (prop === 'Doubling') {
+    const slot = S.state.chain.find((s) => s.path === path);
+    if (slot) { slot.doubling = value === true; renderChain(); }
+  }
+  if (path === '/Evil/Engine/Tempo' && prop === 'Tempo') {
+    S.state.tempo.real = 30 + 210 * value; // Tempo range is 30-240 BPM, linear
+    tempoPanel.syncBpm(S.state.tempo.real);
+    return renderHeader();
+  }
+  if (path === '/Evil/Engine/DrumsCtrl') { drumsPanel.onChange(prop, value); return; }
+  if (prop === 'On') {
+    const slot = S.state.chain.find((s) => s.path === path);
+    if (slot && !editedRecently(path, 'On')) { slot.on = value; renderChain(); }
+  }
+  // The unit hides and shows controls by rewriting the block's labels (e.g. flipping Sync
+  // swaps the ms knob for a note value), so rebuild the editor when they change.
+  if (S.block?.path === path && (prop === 'labels' || prop === 'order')) return reselectSoon();
+  if (S.block?.path === path && !editedRecently(path, prop)) {
+    if (prop === 'On') { S.block.on = value; renderBypass(); }
+    else if (prop === 'PresetName') { S.block.preset = value; renderEditor(); }
+    else S.controls.get(prop)?.(value);
+  }
+}
+
+const notify = (msg, ok) => (ok ? toast2(msg) : toast(msg));
+const connPanel = initConnectionPanel({ button: $('#conn'), toast: notify, defaultQr: 'perform' });
+const tempoPanel = initTempoPanel({ button: $('#tempoBtn'), getBpm: () => S.state?.tempo?.real, toast: notify });
+const drumsPanel = initDrumsPanel({ button: $('#drumsBtn'), toast: notify });
+const eqPanel = initGlobalEqPanel({ button: $('#eqBtn'), toast: notify });
+const assignCtrl = createAssignController({
+  container: $('#editor'),
+  presetCache,
+  toast: notify,
+  onClose: () => {
+    $('#assignBtn').classList.remove('playing');
+    if (S.selected) select(S.selected);
+    else $('#editor').replaceChildren(el('div', { class: 'empty' }, 'Select a block in the chain to edit it.'));
+  },
+});
+const setlistMgr = createSetlistManager({
+  container: $('#editor'),
+  modal,
+  toast: notify,
+  onSwitchSetlist: (id) => switchRig(() => post('/api/setlist/load', { id, force: S.force })).then(loadRigs),
+  onRigsChanged: () => loadRigs(),
+  onClose: () => {
+    if (S.selected) select(S.selected);
+    else $('#editor').replaceChildren(el('div', { class: 'empty' }, 'Select a block in the chain to edit it.'));
+  },
+});
+$('#manageSetlists').addEventListener('click', () => {
+  closeDrawer();
+  S.browse = null;
+  S.selected = null;
+  assignCtrl.close();
+  $('#assignBtn').classList.remove('playing');
+  renderChain();
+  setlistMgr.open();
+});
+$('#assignBtn').addEventListener('click', () => {
+  if (assignCtrl.isOpen) {
+    assignCtrl.close();
+    $('#assignBtn').classList.remove('playing');
+    if (S.selected) select(S.selected);
+    else $('#editor').replaceChildren(el('div', { class: 'empty' }, 'Select a block in the chain to edit it.'));
+  } else {
+    S.browse = null;
+    S.selected = null;
+    setlistMgr.close();
+    renderChain();
+    $('#assignBtn').classList.add('playing');
+    assignCtrl.open();
+  }
+});
+
+function connect() {
+  const es = new EventSource('/events');
+  es.addEventListener('change', (e) => onChange(JSON.parse(e.data)));
+  es.addEventListener('structure', refreshSoon);
+  es.addEventListener('edited', (e) => { S.edited = JSON.parse(e.data).edited; if (S.state) renderHeader(); });
+  es.addEventListener('device', (e) => {
+    const d = JSON.parse(e.data);
+    connPanel.onDeviceEvent(d);
+    if (d.connected) { refresh(); loadRigs(); drumsPanel.reload(); eqPanel.reload(); }
+  });
+  es.onerror = () => { $('#conn').className = 'conn off'; $('#connText').textContent = 'Bridge offline'; };
+}
+
+refresh();
+loadRigs();
+connect();

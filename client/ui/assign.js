@@ -1,0 +1,287 @@
+// Hardware Assignments view: Footswitches & Scenes (FS 1-6) + Expression Pedals (Pedal 1 & 2).
+// Renders inside #editor (full width) so 6 footswitch cards and 4 pedal slots have room to breathe.
+
+const el = (tag, attrs = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') n.className = v;
+    else if (k === 'style') n.style.cssText = v;
+    else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+    else if (v !== undefined && v !== null) n.setAttribute(k, v);
+  }
+  for (const k of kids) if (k !== null && k !== undefined && k !== false) n.append(k);
+  return n;
+};
+
+const post = async (url, body) => {
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error ?? `${url} failed (${r.status})`);
+  return j;
+};
+
+const COLOURS = {
+  Off: '#5b6068', Green: '#3ddc97', 'Dark Green': '#2fa36e', Yellow: '#f2d24b', Orange: '#f29a3b', Red: '#e5534b',
+  Pink: '#f06ab4', Purple: '#a66cf2', Blue: '#4b8bf2', 'Light Blue': '#5cc8f2', White: '#e8eaed', Grey: '#8b9098',
+  Turquoise: '#33d1c4', Black: '#5b6068',
+};
+
+export function createAssignController({ container, presetCache, toast, onClose }) {
+  const st = { open: false, tab: 'fs', pedal: 1, data: null, sceneTab: [1, 1, 1, 1, 1, 1] };
+  let reloadTimer = null;
+
+  async function load() {
+    const r = await fetch('/api/assign');
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? 'could not read hardware assignments');
+    st.data = await r.json();
+    if (st.open) render();
+  }
+
+  async function open(tab = st.tab) {
+    st.open = true;
+    st.tab = tab;
+    container.replaceChildren(el('div', { class: 'empty' }, 'Loading hardware assignments…'));
+    try { await load(); }
+    catch (e) { toast(e.message); container.replaceChildren(el('div', { class: 'empty' }, e.message)); }
+  }
+
+  function close() {
+    st.open = false;
+  }
+
+  async function saveFs(n, props, createState2 = false) {
+    try {
+      const updated = await post('/api/assign/footswitch', { n, props, createState2 });
+      if (st.data) st.data.switches[n - 1] = updated;
+      if (st.open) render();
+    } catch (e) { toast(e.message); }
+  }
+
+  async function savePedal(num, props) {
+    try {
+      const updated = await post('/api/assign/pedal', { pedal: num, props });
+      if (st.data) st.data.pedals[num - 1] = updated;
+      if (st.open) render();
+    } catch (e) { toast(e.message); }
+  }
+
+  async function triggerFs(n) {
+    try { await post('/api/footswitch', { n }); }
+    catch (e) { toast(e.message); }
+  }
+
+  function render() {
+    if (!st.open || !st.data) return;
+    const head = el('div', { class: 'assign-head' },
+      el('div', {},
+        el('h2', {}, 'Hardware Assignments'),
+        el('div', { class: 'sub' }, 'Footswitches, scenes, and expression pedals for the loaded rig')),
+      el('div', { class: 'seg' },
+        el('button', { class: st.tab === 'fs' ? 'active' : '', onclick: () => { st.tab = 'fs'; render(); } }, 'Footswitches (1–6)'),
+        el('button', { class: st.tab === 'pedal' ? 'active' : '', onclick: () => { st.tab = 'pedal'; render(); } }, 'Expression Pedals')),
+      el('div', { class: 'spacer' }),
+      el('button', { class: 'ghost', onclick: () => { close(); onClose?.(); } }, 'Close'));
+
+    const body = st.tab === 'fs' ? renderSwitches() : renderPedals();
+    container.replaceChildren(head, body);
+  }
+
+  function renderSwitches() {
+    const { palette, switches } = st.data;
+    return el('div', { class: 'fs-grid' }, ...switches.map((sw) => {
+      const idx = sw.n - 1;
+      const lit = sw.modeName === 'scene' ? sw.active : sw.on;
+      const modeSel = el('select', { onchange: () => saveFs(sw.n, { [`ModeNew${sw.n}`]: +modeSel.value }) },
+        el('option', { value: '0' }, 'Toggle'),
+        el('option', { value: '1' }, 'Hold'),
+        el('option', { value: '2' }, 'Scene'));
+      modeSel.value = String(sw.mode);
+
+      const labelInp = el('input', {
+        type: 'text', placeholder: sw.text || `FS ${sw.n}`, maxLength: '40',
+        value: sw.userText,
+        onchange: () => saveFs(sw.n, { [`UserFootSwitchText${sw.n}`]: labelInp.value }),
+      });
+
+      const canTrigger = sw.modeName === 'scene' || (sw.modeName === 'toggle' && sw.module && sw.module !== 'Unassigned');
+      const cardHead = el('div', { class: 'fs-card-head' },
+        el('span', { class: 'fs-id' }, `FS ${sw.n}`),
+        el('span', { class: `pill ${lit ? 'ok' : ''}` }, sw.modeName === 'scene' ? (sw.active ? `Active · S${sw.state + 1}` : 'Scene') : (sw.on ? 'On' : 'Off')),
+        el('span', { class: 'spacer' }),
+        canTrigger ? el('button', { class: 'chip', onclick: () => triggerFs(sw.n) }, sw.modeName === 'scene' ? 'Recall' : 'Toggle') : null);
+
+      const commonRow = el('div', { class: 'assign-row' },
+        el('label', {}, el('span', { class: 'label' }, 'Mode'), modeSel),
+        el('label', {}, el('span', { class: 'label' }, 'Custom label'), labelInp));
+
+      let detail;
+      if (sw.modeName !== 'scene') {
+        const modSel = el('select', { onchange: () => saveFs(sw.n, { [`Module${sw.n}`]: modSel.value }) },
+          ...sw.moduleList.map((m) => el('option', { value: m }, m)));
+        modSel.value = sw.module;
+
+        const opSel = el('select', { onchange: () => saveFs(sw.n, { [`Operation${sw.n}`]: opSel.value }) },
+          ...(sw.operations.length
+            ? sw.operations.map((o) => el('option', { value: o.label, disabled: o.disabled ? '' : undefined }, o.label))
+            : [el('option', { value: '' }, '—')]));
+        if (sw.operation) opSel.value = sw.operation;
+        opSel.disabled = !sw.operations.length;
+
+        detail = el('div', { class: 'assign-row' },
+          el('label', {}, el('span', { class: 'label' }, 'Target block'), modSel),
+          el('label', {}, el('span', { class: 'label' }, 'Operation'), opSel));
+      } else {
+        if (sw.states < 2) st.sceneTab[idx] = 1;
+        const sIdx = st.sceneTab[idx];
+        const prefix = sIdx === 2 ? 'State2' : '';
+        const sc = sIdx === 2 ? sw.scene2 : sw.scene1;
+
+        const colSel = el('select', { onchange: () => saveFs(sw.n, { [`${prefix}MacroColour${sw.n}`]: +colSel.value }) },
+          ...palette.map((name, i) => el('option', { value: String(i) }, name)));
+        colSel.value = String(sc.colour);
+
+        const stateBar = el('div', { class: 'scene-bar' },
+          el('div', { class: 'seg' },
+            el('button', { class: sIdx === 1 ? 'active' : '', onclick: () => { st.sceneTab[idx] = 1; render(); } }, 'State 1'),
+            sw.states >= 2
+              ? el('button', { class: sIdx === 2 ? 'active' : '', onclick: () => { st.sceneTab[idx] = 2; render(); } }, 'State 2')
+              : el('button', { onclick: () => { st.sceneTab[idx] = 2; saveFs(sw.n, { [`SceneNumberOfStates${sw.n}`]: 2 }, true); } }, '+ State 2')),
+          sw.states >= 2
+            ? el('button', { class: 'chip', title: 'Use a single scene state', onclick: () => { st.sceneTab[idx] = 1; saveFs(sw.n, { [`SceneNumberOfStates${sw.n}`]: 1 }); } }, '1 state')
+            : null,
+          el('label', { class: 'inline-col' }, el('span', { class: 'label' }, 'LED'), colSel));
+
+        const slotRows = sc.slots.length
+          ? sc.slots.map((sl) => {
+              const modeK = `${prefix}Scene${sw.n}_${sl.slot}_Mode`;
+              const preK = `${prefix}Scene${sw.n}Slot${sl.slot}Preset`;
+              const mSel = el('select', { class: 'mini-sel', onchange: () => saveFs(sw.n, { [modeK]: +mSel.value }) },
+                el('option', { value: '0' }, 'No change'),
+                el('option', { value: '1' }, 'On'),
+                el('option', { value: '2' }, 'Off'));
+              mSel.value = String(sl.mode);
+
+              const pSel = buildSlotPresetSelect(sl.effect, sl.preset, (val) => saveFs(sw.n, { [preK]: val }));
+              return el('div', { class: `scene-slot ${sl.mode || sl.preset !== 'No Preset' ? 'active' : ''}` },
+                el('span', { class: 'slot-n' }, String(sl.slot)),
+                el('span', { class: 'slot-eff', title: sl.effect }, sl.effect),
+                mSel,
+                pSel);
+            })
+          : [el('div', { class: 'pop-hint' }, 'No blocks in this rig yet.')];
+
+        detail = el('div', { class: 'scene-box' }, stateBar, el('div', { class: 'scene-slots' }, ...slotRows));
+      }
+
+      const activeCol = sw.modeName === 'scene'
+        ? (palette[(st.sceneTab[idx] === 2 ? sw.scene2.colour : sw.scene1.colour)] ?? sw.colourName)
+        : sw.colourName;
+
+      return el('div', { class: `fs-card ${lit ? 'lit' : ''}`, style: `--c: ${COLOURS[activeCol] ?? COLOURS.Green}` },
+        cardHead, commonRow, detail);
+    }));
+  }
+
+  function buildSlotPresetSelect(effectName, currentPreset, onPick) {
+    const base = effectName.replace(/ 2$/, '');
+    const sel = el('select', { class: 'mini-sel preset-mini', title: `Preset for ${effectName}` });
+    const populate = (presets) => {
+      const cur = currentPreset || 'No Preset';
+      const opts = [el('option', { value: 'No Preset' }, 'No preset')];
+      if (cur !== 'No Preset' && !presets.includes(cur)) opts.push(el('option', { value: cur }, cur));
+      for (const p of presets) opts.push(el('option', { value: p }, p));
+      sel.replaceChildren(...opts);
+      sel.value = cur;
+    };
+    sel.addEventListener('change', () => onPick(sel.value));
+    const cached = presetCache.get(base);
+    if (cached) populate(cached);
+    else {
+      populate([]);
+      fetch(`/api/presets?model=${encodeURIComponent(base)}`)
+        .then((r) => (r.ok ? r.json() : { presets: [] }))
+        .then(({ presets = [] }) => { presetCache.set(base, presets); populate(presets); })
+        .catch(() => {});
+    }
+    return sel;
+  }
+
+  function renderPedals() {
+    const ped = st.data.pedals[st.pedal - 1];
+    const switcher = el('div', { class: 'pedal-bar' },
+      el('div', { class: 'seg' },
+        el('button', { class: st.pedal === 1 ? 'active' : '', onclick: () => { st.pedal = 1; render(); } }, 'Pedal 1 (Onboard)'),
+        el('button', { class: st.pedal === 2 ? 'active' : '', onclick: () => { st.pedal = 2; render(); } }, 'Pedal 2 (External)')));
+
+    const settings = [];
+    if (ped.modes) {
+      const modeSel = el('select', { onchange: () => savePedal(ped.pedal, { PedalMode: +modeSel.value }) },
+        ...ped.modes.map((m, i) => el('option', { value: String(i) }, m)));
+      modeSel.value = String(ped.mode);
+      settings.push(el('label', {}, el('span', { class: 'label' }, 'Mode'), modeSel));
+    }
+    if (ped.banks) {
+      const bankSel = el('select', { onchange: () => savePedal(ped.pedal, { PedalAssignmentEdit: +bankSel.value }) },
+        ...ped.banks.map((b, i) => el('option', { value: String(i) }, `Bank ${b}${ped.activeBank === b ? ' (active)' : ''}`)));
+      bankSel.value = String(ped.bank);
+      settings.push(el('label', {}, el('span', { class: 'label' }, 'Edit bank'), bankSel));
+    }
+    const aeSel = el('select', { onchange: () => savePedal(ped.pedal, { AutoEngageMode: +aeSel.value }) },
+      ...ped.autoEngageModes.map((m, i) => el('option', { value: String(i) }, m)));
+    aeSel.value = String(ped.autoEngageMode);
+    settings.push(el('label', {}, el('span', { class: 'label' }, 'Auto-engage'), aeSel));
+
+    const delayMs = Math.round((ped.autoEngageDelay ?? 0) * 5000);
+    const delayOut = el('span', { class: 'sl-val' }, `${delayMs} ms`);
+    const delayInp = el('input', { type: 'range', min: '0', max: '1', step: '0.002', value: String(ped.autoEngageDelay ?? 0) });
+    delayInp.addEventListener('input', () => { delayOut.textContent = `${Math.round(+delayInp.value * 5000)} ms`; });
+    delayInp.addEventListener('change', () => savePedal(ped.pedal, { AutoEngageDelay: +delayInp.value }));
+    settings.push(el('label', { class: 'delay-wrap' }, el('span', { class: 'label' }, 'Auto-engage delay'), el('div', { class: 'delay-sl' }, delayInp, delayOut)));
+
+    const rows = ped.slots.map((sl) => {
+      const modSel = el('select', { onchange: () => savePedal(ped.pedal, { [`Module${sl.slot}`]: modSel.value }) },
+        ...sl.moduleList.map((m) => el('option', { value: m }, m)));
+      modSel.value = sl.module;
+
+      const paramSel = el('select', { onchange: () => savePedal(ped.pedal, { [`Param${sl.slot}`]: paramSel.value }) },
+        ...(sl.params.length ? sl.params.map((p) => el('option', { value: p }, p)) : [el('option', { value: '' }, '—')]));
+      if (sl.param) paramSel.value = sl.param;
+      paramSel.disabled = !sl.params.length;
+
+      const pctInput = (key, val) => {
+        const inp = el('input', {
+          type: 'number', min: '0', max: '100', step: '1', value: String(Math.round(val * 100)),
+          onchange: () => {
+            const pct = Math.min(100, Math.max(0, Number(inp.value) || 0));
+            inp.value = String(Math.round(pct));
+            savePedal(ped.pedal, { [key]: pct / 100 });
+          },
+        });
+        return inp;
+      };
+
+      return el('div', { class: `pedal-slot ${sl.module !== 'Unassigned' ? 'assigned' : ''}` },
+        el('span', { class: 'slot-n' }, `#${sl.slot}`),
+        el('label', {}, el('span', { class: 'label' }, 'Block'), modSel),
+        el('label', {}, el('span', { class: 'label' }, 'Parameter'), paramSel),
+        el('label', { class: 'pct' }, el('span', { class: 'label' }, 'Min %'), pctInput(`Min${sl.slot}`, sl.min)),
+        el('label', { class: 'pct' }, el('span', { class: 'label' }, 'Max %'), pctInput(`Max${sl.slot}`, sl.max)));
+    });
+
+    return el('div', { class: 'pedal-wrap' },
+      switcher,
+      el('div', { class: 'pedal-settings' }, ...settings),
+      el('div', { class: 'pedal-slots' }, ...rows));
+  }
+
+  return {
+    get isOpen() { return st.open; },
+    open,
+    close,
+    refreshSoon() {
+      if (!st.open) return;
+      clearTimeout(reloadTimer);
+      reloadTimer = setTimeout(() => load().catch(() => {}), 200);
+    },
+  };
+}

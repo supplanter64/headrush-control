@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HeadRush Control</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="rig">
+      <button class="step" id="prevRig" title="Previous rig (←)">‹</button>
+      <button class="rig-pick" id="openRigs" title="Choose a rig">
+        <span class="label" id="setlistName">Rig</span>
+        <h1 id="rigName">—</h1>
+      </button>
+      <button class="step" id="nextRig" title="Next rig (→)">›</button>
+      <span id="dirty" class="dirty" hidden title="Changes not saved to the unit">● edited</span>
+      <div class="save">
+        <button id="saveRig" title="Save over the loaded rig">Save</button>
+        <button id="saveRigAs" title="Save as a new rig">Save as…</button>
+      </div>
+    </div>
+    <div class="right">
+      <button id="assignBtn" class="tool-btn" title="Footswitches, scenes & expression pedals">Assign</button>
+      <div class="pop-wrap"><button id="eqBtn" class="tool-btn" title="Global EQ (Main & Amp Out)">EQ</button></div>
+      <div class="pop-wrap"><button id="drumsBtn" class="tool-btn" title="Drum Machine">Drums</button></div>
+      <a href="/perform" class="perform-link">Perform</a>
+      <div class="pop-wrap"><button id="tempoBtn" class="tempo" title="Click to adjust or tap tempo"><span class="label">Tempo</span><span id="tempo">—</span></button></div>
+      <div class="pop-wrap"><button id="conn" class="conn off" title="Unit connection & LAN settings"><span class="dot"></span><span id="connText">Connecting</span></button></div>
+    </div>
+  </header>
+
+  <main>
+    <section class="chain-panel">
+      <div class="chain-tools">
+        <div class="routing-wrap">
+          <button id="routingBtn" class="routing-btn" title="Signal path" aria-haspopup="true"></button>
+          <div id="routingMenu" class="routing-menu" hidden></div>
+        </div>
+        <span class="spacer"></span>
+        <label class="art-toggle" title="Show the unit's own block artwork (loaded from the unit, not part of this app)">
+          <input type="checkbox" id="showArt"> Unit artwork
+        </label>
+      </div>
+      <div class="chain" id="chain" aria-label="Signal chain"></div>
+    </section>
+
+    <section class="editor" id="editor">
+      <div class="empty">Select a block in the chain to edit it.</div>
+    </section>
+  </main>
+
+  <aside id="drawer" class="drawer" hidden>
+    <div class="drawer-head">
+      <select id="setlistSelect" aria-label="Setlist"></select>
+      <button class="ghost manage-btn" id="manageSetlists" title="Create, rename, delete, or reorder setlists">Manage</button>
+      <button class="close" id="closeRigs" aria-label="Close">×</button>
+    </div>
+    <input id="rigSearch" type="search" placeholder="Search rigs" autocomplete="off">
+    <ol id="rigList" class="rig-list"></ol>
+  </aside>
+  <div id="scrim" class="scrim" hidden></div>
+
+  <div id="fileModal" class="modal" hidden>
+    <div class="modal-box file-modal-box">
+      <div class="file-modal-head">
+        <h3 id="fileModalTitle">Choose file</h3>
+        <button class="close" id="fileModalClose" aria-label="Close">×</button>
+      </div>
+      <div id="fileBreadcrumbs" class="file-crumbs"></div>
+      <input id="fileFilter" type="search" placeholder="Filter files & folders…" autocomplete="off">
+      <div id="fileList" class="file-browser-list"></div>
+      <div class="modal-actions">
+        <button id="fileClearBtn" class="danger">Clear file</button>
+        <button id="fileCancelBtn">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal" class="modal" hidden>
+    <div class="modal-box">
+      <h3 id="modalTitle"></h3>
+      <p id="modalText"></p>
+      <input id="modalInput" type="text" maxlength="200" autocomplete="off" hidden>
+      <p id="modalError" class="modal-error" hidden></p>
+      <div class="modal-actions" id="modalActions"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+  <script src="app.js" type="module"></script>
+</body>
+</html>

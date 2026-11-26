@@ -1,0 +1,18 @@
+import { HeadRush } from './hrclient.mjs';
+const hr = new HeadRush();
+const B = '/Evil/API/Blocks';
+const show = async (label, fn) => { try { const v = await fn(); const s = JSON.stringify(v); console.log(`# ${label}:`, s.length > 400 ? s.slice(0, 400) + `... (${s.length} chars)` : s); return v; } catch (e) { console.log(`# ${label}: ERROR`, e.message); } };
+const b = await hr.get(B);
+console.log('categories:', b.BlockSelectorCategories);
+await show('categoryBlocks(Drive,false)', () => hr.call(B, 'categoryBlocks', ['Drive', false]));
+await show('categoryOfBlock(B2 Drive)', () => hr.call(B, 'categoryOfBlock', ['B2 Drive']));
+await show('blockPresets(B2 Drive)', () => hr.call(B, 'blockPresets', ['B2 Drive']));
+const ser = await show('serializeBlock(B2 Drive, 2)', () => hr.call(B, 'serializeBlock', ['B2 Drive', 2]));
+await show('FootSwitch.operationList(0,0)', () => hr.call('/Evil/Engine/FootSwitch', 'operationList', [0, 0]));
+await show('MIDIOutCtrl.presets()', () => hr.call('/Evil/Engine/MIDIOutCtrl', 'presets', []));
+await show('DrumsCtrl.presets()', () => hr.call('/Evil/Engine/DrumsCtrl', 'presets', []));
+await show('Setlists.getSetlist(USER id)', async () => { const s = await hr.get('/Evil/API/Setlists'); return hr.call('/Evil/API/Setlists', 'getSetlist', [s.loadedID]); });
+await show('bad method', () => hr.call(B, 'noSuchMethod', []));
+await show('bad arg count', () => hr.call(B, 'categoryOfBlock', []));
+console.log('rig:', (await hr.rigs()).loaded);
+process.exit(0);

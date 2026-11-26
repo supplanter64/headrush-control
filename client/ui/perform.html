@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#0e0f11">
+  <title>HeadRush Perform</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="perform.css">
+</head>
+<body class="perform">
+  <div class="topbar">
+    <a href="/" class="tab">Edit</a>
+    <span class="setlist" id="setlistName">—</span>
+    <span class="spacer"></span>
+    <div class="pop-wrap"><button class="tuner-btn" id="eqBtn">EQ</button></div>
+    <div class="pop-wrap"><button class="tuner-btn" id="drumsBtn">Drums</button></div>
+    <div class="pop-wrap"><button class="tempo-sm tempo-btn" id="tempoBtn" title="Tap or set tempo"><span id="tempo">—</span></button></div>
+    <button class="tuner-btn" id="tunerBtn">Tuner</button>
+    <div class="pop-wrap"><button id="conn" class="conn off" title="Unit connection & LAN settings"><span class="dot"></span><span id="connText">Connecting</span></button></div>
+  </div>
+
+  <section class="rigbar">
+    <button class="big-step" id="prevRig" aria-label="Previous rig">‹</button>
+    <div class="rig-title">
+      <div class="rig-pos" id="rigPos"></div>
+      <div class="rig-big" id="rigName">—</div>
+      <div class="rig-next" id="rigNext"></div>
+    </div>
+    <button class="big-step" id="nextRig" aria-label="Next rig">›</button>
+  </section>
+
+  <section class="switches" id="switches" aria-label="Footswitches"></section>
+
+  <div class="tuner" id="tuner" hidden>
+    <div class="tuner-note" id="tunerNote">—</div>
+    <div class="tuner-meter"><div class="tuner-center"></div><div class="tuner-needle" id="tunerNeedle"></div></div>
+    <div class="tuner-cents" id="tunerCents">play a string</div>
+    <div class="tuner-ref" id="tunerRef"></div>
+    <button class="tuner-close" id="tunerClose">Close tuner</button>
+  </div>
+
+  <div id="modal" class="modal" hidden>
+    <div class="modal-box">
+      <h3 id="modalTitle"></h3>
+      <p id="modalText"></p>
+      <div class="modal-actions" id="modalActions"></div>
+    </div>
+  </div>
+  <div id="toast" class="toast" hidden></div>
+  <script src="perform.js" type="module"></script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+# macOS
+.DS_Store
+
+# Hardware storage dump (700+ MB of rigs, IRs, NAM models, audio)
+HeadRushFlexPrime/
+
+# Generated device API snapshots (re-generatable via backup/dump.mjs)
+backup/*.json
+
+# Logs & dependencies
+*.log
+node_modules/
