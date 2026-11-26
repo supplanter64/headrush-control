@@ -4,6 +4,7 @@ import { initConnectionPanel, initTempoPanel, initDrumsPanel, initGlobalEqPanel,
 import { createAssignController } from './assign.js';
 import { createSetlistManager } from './setlists.js';
 import { createSettingsController } from './settings.js';
+import { createSyncController } from './sync.js';
 import { clampMenuPosition } from './menu-pos.js';
 const $ = (s) => document.querySelector(s);
 const el = (tag, attrs = {}, ...kids) => {
@@ -130,14 +131,27 @@ let historyBusy = false;
 
 function renderHistoryControls() {
   const h = S.history;
-  const undoBtn = $('#undoBtn'), redoBtn = $('#redoBtn'), histBtn = $('#historyBtn');
+  const undoBtn = $('#undoBtn'), redoBtn = $('#redoBtn'), cmpBtn = $('#compareBtn'), histBtn = $('#historyBtn');
   if (!undoBtn || !redoBtn || !histBtn) return;
   const canUndo = !historyBusy && !!h?.canUndo;
   const canRedo = !historyBusy && !!h?.canRedo;
+  const canCompare = !historyBusy && !!h?.canCompare;
+  const comparing = !!h?.comparing;
   undoBtn.disabled = !canUndo;
   redoBtn.disabled = !canRedo;
   undoBtn.title = h?.undoLabel ? `Undo: ${h.undoLabel} (⌘Z)` : 'Nothing to undo (⌘Z)';
   redoBtn.title = h?.redoLabel ? `Redo: ${h.redoLabel} (⇧⌘Z)` : 'Nothing to redo (⇧⌘Z)';
+  if (cmpBtn) {
+    cmpBtn.disabled = !canCompare;
+    cmpBtn.classList.toggle('comparing', comparing);
+    cmpBtn.textContent = comparing ? 'Orig' : 'A/B';
+    cmpBtn.setAttribute('aria-pressed', comparing ? 'true' : 'false');
+    cmpBtn.title = comparing
+      ? 'Auditioning original saved rig — click to return to your edited tone'
+      : canCompare
+        ? 'A/B Compare: audition original saved rig vs. your current edits'
+        : 'Make an edit to A/B compare against the saved rig';
+  }
   histBtn.classList.toggle('has-items', (h?.total ?? 0) > 0);
   histBtn.title = h?.total ? `Edit history (${h.cursor}/${h.total})` : 'Edit history (empty)';
   if (!$('#historyPop').hidden) renderHistoryPopover();
@@ -188,6 +202,22 @@ async function runHistoryAction(endpoint, body, fallbackMsg) {
 
 const doUndo = () => { if (S.history?.canUndo) runHistoryAction('/api/history/undo', {}, 'last edit'); };
 const doRedo = () => { if (S.history?.canRedo) runHistoryAction('/api/history/redo', {}, 'edit'); };
+const doCompare = async () => {
+  if (historyBusy || !S.history?.canCompare) return;
+  historyBusy = true;
+  renderHistoryControls();
+  try {
+    const res = await post('/api/history/compare', {});
+    if (res.history) S.history = res.history;
+    toast2(res.comparing ? 'A/B Compare: listening to original saved rig' : 'A/B Compare: back to your edited rig');
+    await refresh();
+  } catch (e) {
+    toast(e.message);
+  } finally {
+    historyBusy = false;
+    renderHistoryControls();
+  }
+};
 const jumpHistoryTo = (index, label) => {
   $('#historyPop').hidden = true;
   runHistoryAction('/api/history/jump', { index }, label);
@@ -195,6 +225,7 @@ const jumpHistoryTo = (index, label) => {
 
 $('#undoBtn').addEventListener('click', doUndo);
 $('#redoBtn').addEventListener('click', doRedo);
+$('#compareBtn').addEventListener('click', doCompare);
 $('#historyBtn').addEventListener('click', (e) => {
   e.stopPropagation();
   $('#rigColorPop').hidden = true;
@@ -334,6 +365,7 @@ async function select(name) {
   assignCtrl.close();
   setlistMgr.close();
   settingsCtrl.close();
+  syncCtrl.close();
   $('#assignBtn').classList.remove('playing');
   $('#settingsBtn').classList.remove('playing');
   S.selected = name;
@@ -736,6 +768,7 @@ async function openBrowser(slot) {
   assignCtrl.close();
   setlistMgr.close();
   settingsCtrl.close();
+  syncCtrl.close();
   $('#assignBtn').classList.remove('playing');
   $('#settingsBtn').classList.remove('playing');
   const current = S.state.chain.find((s) => s.slot === slot && s.path) ?? null;
@@ -1082,14 +1115,17 @@ function otherOnlineUnits() {
 
 function syncTransferMenuButton() {
   const btn = $('#actTransferRig');
-  if (!btn) return;
+  const syncBtn = $('#actSyncUnits');
   const others = otherOnlineUnits();
-  btn.hidden = others.length === 0;
-  if (others.length === 1) {
-    btn.textContent = `Send rig to ${others[0].shortName || others[0].hostName}…`;
-  } else if (others.length > 1) {
-    btn.textContent = 'Send rig to other unit…';
+  if (btn) {
+    btn.hidden = others.length === 0;
+    if (others.length === 1) {
+      btn.textContent = `Send rig to ${others[0].shortName || others[0].hostName}…`;
+    } else if (others.length > 1) {
+      btn.textContent = 'Send rig to other unit…';
+    }
   }
+  if (syncBtn) syncBtn.hidden = discoveredUnits.length < 2;
 }
 
 async function transferRigModal() {
@@ -1123,6 +1159,18 @@ $('#actRenameRig').addEventListener('click', () => { $('#rigMenu').hidden = true
 $('#actDeleteRig').addEventListener('click', () => { $('#rigMenu').hidden = true; deleteRigModal(); });
 $('#actExportRig').addEventListener('click', () => { $('#rigMenu').hidden = true; downloadFile('/api/rig/export'); toast2('Exporting current rig snapshot…'); });
 $('#actTransferRig').addEventListener('click', () => { $('#rigMenu').hidden = true; transferRigModal(); });
+$('#actSyncUnits').addEventListener('click', () => {
+  $('#rigMenu').hidden = true;
+  S.browse = null;
+  S.selected = null;
+  assignCtrl.close();
+  setlistMgr.close();
+  settingsCtrl.close();
+  $('#assignBtn').classList.remove('playing');
+  $('#settingsBtn').classList.remove('playing');
+  renderChain();
+  syncCtrl.open();
+});
 $('#actBackupUnit').addEventListener('click', () => { $('#rigMenu').hidden = true; downloadFile('/api/backup'); toast2('Downloading full unit backup…'); });
 $('#actImportRig').addEventListener('click', () => { $('#rigMenu').hidden = true; $('#importRigInput').value = ''; $('#importRigInput').click(); });
 $('#importRigInput').addEventListener('change', (e) => handleImportRigFile(e.target.files?.[0]));
@@ -1146,6 +1194,11 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (settingsCtrl.isOpen && $('#drawer').hidden) {
       settingsCtrl.close(); $('#settingsBtn').classList.remove('playing');
+      $('#editor').replaceChildren(el('div', { class: 'empty' }, 'Select a block in the chain to edit it.'));
+      return;
+    }
+    if (syncCtrl.isOpen && $('#drawer').hidden) {
+      syncCtrl.close();
       $('#editor').replaceChildren(el('div', { class: 'empty' }, 'Select a block in the chain to edit it.'));
       return;
     }
@@ -1198,7 +1251,7 @@ async function refresh() {
   renderChain();
   if (assignCtrl.isOpen) assignCtrl.refreshSoon();
   else if (settingsCtrl.isOpen) settingsCtrl.refreshSoon();
-  else if (!setlistMgr.isOpen && !S.browse && S.selected) select(S.selected);
+  else if (!setlistMgr.isOpen && !syncCtrl.isOpen && !S.browse && S.selected) select(S.selected);
 }
 let reselectTimer;
 const reselectSoon = () => { clearTimeout(reselectTimer); reselectTimer = setTimeout(() => { if (S.selected && !S.browse) select(S.selected); }, 150); };
@@ -1302,6 +1355,16 @@ const settingsCtrl = createSettingsController({
     else $('#editor').replaceChildren(el('div', { class: 'empty' }, 'Select a block in the chain to edit it.'));
   },
 });
+const syncCtrl = createSyncController({
+  container: $('#editor'),
+  modal,
+  toast: notify,
+  onDone: () => loadRigs(),
+  onClose: () => {
+    if (S.selected) select(S.selected);
+    else $('#editor').replaceChildren(el('div', { class: 'empty' }, 'Select a block in the chain to edit it.'));
+  },
+});
 $('#settingsBtn').addEventListener('click', () => {
   if (settingsCtrl.isOpen) {
     settingsCtrl.close();
@@ -1313,6 +1376,7 @@ $('#settingsBtn').addEventListener('click', () => {
     S.selected = null;
     assignCtrl.close();
     setlistMgr.close();
+    syncCtrl.close();
     $('#assignBtn').classList.remove('playing');
     renderChain();
     $('#settingsBtn').classList.add('playing');
@@ -1325,6 +1389,7 @@ $('#manageSetlists').addEventListener('click', () => {
   S.selected = null;
   assignCtrl.close();
   settingsCtrl.close();
+  syncCtrl.close();
   $('#assignBtn').classList.remove('playing');
   $('#settingsBtn').classList.remove('playing');
   renderChain();
@@ -1341,6 +1406,7 @@ $('#assignBtn').addEventListener('click', () => {
     S.selected = null;
     setlistMgr.close();
     settingsCtrl.close();
+    syncCtrl.close();
     $('#settingsBtn').classList.remove('playing');
     renderChain();
     $('#assignBtn').classList.add('playing');

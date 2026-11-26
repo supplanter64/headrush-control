@@ -29,9 +29,10 @@
       <button class="step" id="nextRig" title="Next rig (→)">›</button>
       <span id="dirty" class="dirty" hidden title="Changes not saved to the unit">● edited</span>
       <div class="save">
-        <div class="undo-group" role="group" aria-label="Undo and redo">
+        <div class="undo-group" role="group" aria-label="Undo, redo, and compare">
           <button id="undoBtn" class="icon-btn" disabled title="Nothing to undo (⌘Z)" aria-label="Undo">↶</button>
           <button id="redoBtn" class="icon-btn" disabled title="Nothing to redo (⇧⌘Z)" aria-label="Redo">↷</button>
+          <button id="compareBtn" class="compare-btn" disabled title="A/B Compare edited tone vs. saved original" aria-pressed="false">A/B</button>
           <div class="pop-wrap">
             <button id="historyBtn" class="icon-btn" title="Edit history" aria-label="Edit history">▾</button>
             <div id="historyPop" class="popover history-pop" hidden></div>
@@ -48,6 +49,7 @@
             <button id="actExportRig">Export rig (.json)</button>
             <button id="actImportRig">Import rig snapshot…</button>
             <button id="actTransferRig" hidden>Send rig to other unit…</button>
+            <button id="actSyncUnits" hidden>Compare &amp; sync rigs between units…</button>
             <button id="actBackupUnit">Backup unit (.json)</button>
             <div class="menu-sep"></div>
             <button id="actDeleteRig" class="danger">Delete rig…</button>
