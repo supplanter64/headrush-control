@@ -150,8 +150,9 @@ async function rigsView() {
     setlists: s.SetlistIds.map((id, i) => ({ id, name: s.SetlistNames[i], count: s.SetlistCounts[i] })),
     setlist: { id: s.loadedID, name: s.loadedID ? s.loadedName : 'All rigs' },
     // The rigs in the current view: the loaded setlist, or every rig when setlist id is "".
-    rigs: r.RigIds.map((id, i) => ({ id, sr: r.RigSrIds[i] ?? '', name: r.RigNames[i] })),
-    loaded: { id: r.loadedID, sr: r.loadedSrID, name: r.loadedName, dirty: r.dirty },
+    rigs: r.RigIds.map((id, i) => ({ id, sr: r.RigSrIds[i] ?? '', name: r.RigNames[i], color: r.RigColors?.[i] ?? 0 })),
+    loaded: { id: r.loadedID, sr: r.loadedSrID, name: r.loadedName, dirty: r.dirty, color: r.loadedColor ?? 0 },
+    palette: PALETTE,
     edited,
   };
 }
@@ -187,6 +188,150 @@ async function saveRigAs(name) {
   if (!ok) throw new Error('the unit refused to save the new rig');
   setEdited(false);
   return { ok: true, name: clean };
+}
+
+async function makeNewRig(force) {
+  if (edited && !force) return { needsConfirm: true };
+  await hr.call(RIGS, 'makeNewRigConfirm', [-1]);
+  await new Promise((r) => setTimeout(r, 300));
+  const d = await hr.get(DIALOG);
+  if (!d.displayDialog) setEdited(false);
+  return { dialog: !!d.displayDialog };
+}
+
+async function renameRig({ id, name }) {
+  const clean = cleanName(name);
+  if (!clean) throw Object.assign(new Error('give the rig a name'), { status: 400 });
+  const r = await hr.get(RIGS);
+  const targetId = id || r.loadedID;
+  const dup = r.AllRigNames.some((n, i) => r.AllRigIds[i] !== targetId && n.toLowerCase() === clean.toLowerCase());
+  if (dup) throw Object.assign(new Error(`a rig called "${clean}" already exists`), { status: 409 });
+  const ok = !id || id === r.loadedID
+    ? await hr.call(RIGS, 'renameLoadedRig', [clean])
+    : await hr.call(RIGS, 'renameRig', [id, clean]);
+  if (ok === false) throw new Error('the unit refused to rename this rig');
+  return { ok: true, id: targetId, name: clean };
+}
+
+async function deleteRig(id) {
+  if (!id || typeof id !== 'string') throw Object.assign(new Error('rig id required'), { status: 400 });
+  const ok = await hr.call(RIGS, 'deleteRig', [id]);
+  if (ok === false) throw new Error('the unit refused to delete this rig');
+  return { ok: true };
+}
+
+async function setRigColor(color) {
+  if (!Number.isInteger(color) || color < 1 || color > 13) {
+    throw Object.assign(new Error('color must be an integer 1–13'), { status: 400 });
+  }
+  await hr.setParams(RIGS, { loadedColor: color });
+  setEdited(true);
+  return { ok: true, color, colorName: PALETTE[color] };
+}
+
+// ---- Rig Snapshot Export / Import & Unit Backup -----------------------------------------
+async function exportRigSnapshot() {
+  const [r, ch, tempo, chain, fs, p1, p2] = await Promise.all([
+    hr.get(RIGS),
+    hr.get(CHAIN),
+    hr.readParams('/Evil/Engine/Tempo'),
+    hr.chain(),
+    hr.get(FS),
+    hr.get('/Evil/Engine/Pedal1'),
+    hr.get('/Evil/Engine/Pedal2'),
+  ]);
+  const ioNames = ['Input', 'Output', 'Mix'];
+  const activeSlots = chain.filter((s) => s.path);
+  const blockNames = [...ioNames, ...activeSlots.map((s) => s.name)];
+  const [serialized, slotOn] = await Promise.all([
+    Promise.all(blockNames.map(async (name) => [name, await hr.call(BLOCKS, 'serializeBlock', [name, 0]).catch(() => null)])),
+    Promise.all(activeSlots.map(async (s) => [s.slot, !!(await hr.get(s.path).catch(() => ({}))).On])),
+  ]);
+  const onBySlot = new Map(slotOn);
+  return {
+    format: 'headrush-rig-snapshot/v1',
+    exportedAt: new Date().toISOString(),
+    unit: { product: r.product ?? null, host: hr.hostName || hr.host },
+    rig: {
+      id: r.loadedID,
+      name: r.loadedName,
+      color: r.loadedColor ?? 0,
+      routing: ch.Routing ?? 0,
+      tempo: typeof tempo?.Tempo?.real === 'number' ? Math.round(tempo.Tempo.real * 100) / 100 : 120,
+    },
+    chain: chain.map((s) => ({ slot: s.slot, name: s.path ? s.name : null, on: s.path ? !!onBySlot.get(s.slot) : false })),
+    blocks: Object.fromEntries(serialized.filter(([, v]) => typeof v === 'string' && v)),
+    hardware: { footswitch: fs, pedal1: p1, pedal2: p2 },
+  };
+}
+
+async function importRigSnapshot(snap) {
+  if (!snap || snap.format !== 'headrush-rig-snapshot/v1' || !Array.isArray(snap.chain)) {
+    throw Object.assign(new Error('invalid rig snapshot file (expected headrush-rig-snapshot/v1)'), { status: 400 });
+  }
+  const cat = await modelCatalog();
+  const desired = Array.from({ length: 14 }, (_, i) => {
+    const entry = snap.chain.find((s) => s.slot === i + 1);
+    if (!entry?.name) return { slot: i, idx: 0, name: null, on: false };
+    const idx = cat.types.indexOf(entry.name);
+    if (idx < 1) throw Object.assign(new Error(`unsupported block model on this unit: ${entry.name}`), { status: 400 });
+    return { slot: i, idx, name: entry.name, on: entry.on !== false };
+  });
+
+  if (Number.isInteger(snap.rig?.routing)) {
+    await hr.setParams(CHAIN, { Routing: snap.rig.routing });
+  }
+  // Clear all slots first so no block name exists in two slots at once.
+  const curChain = await hr.get(CHAIN);
+  for (let i = 0; i < 14; i++) {
+    if ((curChain[`ModuleType${i + 1}`] ?? 0) !== 0) await hr.call(CHAIN, 'setModuleTypeInternal', [i, 0]);
+  }
+  for (const d of desired) {
+    if (d.idx > 0) await hr.call(CHAIN, 'setModuleTypeInternal', [d.slot, d.idx]);
+  }
+  for (let tries = 0; tries < 20; tries++) {
+    const now = await hr.get(CHAIN);
+    if (desired.every((d) => (now[`ModuleType${d.slot + 1}`] ?? 0) === d.idx)) break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  const blocks = snap.blocks ?? {};
+  for (const name of ['Input', 'Output', 'Mix', ...desired.filter((d) => d.name).map((d) => d.name)]) {
+    if (typeof blocks[name] === 'string' && blocks[name]) {
+      await hr.call(BLOCKS, 'deserializeBlock', [name, 0, blocks[name]]).catch(() => {});
+    }
+  }
+  for (const d of desired) {
+    if (d.name) await hr.setParams(HeadRush.blockPath(d.name), { On: d.on }).catch(() => {});
+  }
+  if (typeof snap.rig?.tempo === 'number' && snap.rig.tempo >= 30 && snap.rig.tempo <= 240) {
+    await hr.setParams('/Evil/Engine/Tempo', { Tempo: snap.rig.tempo }, { real: true }).catch(() => {});
+  }
+  if (Number.isInteger(snap.rig?.color) && snap.rig.color >= 1 && snap.rig.color <= 13) {
+    await hr.setParams(RIGS, { loadedColor: snap.rig.color }).catch(() => {});
+  }
+  setEdited(true);
+  return { ok: true, name: snap.rig?.name ?? 'Imported rig', blocks: desired.filter((d) => d.name).length };
+}
+
+async function fullUnitBackup() {
+  const [rigs, slOver, eq, drums, loadedRig] = await Promise.all([
+    hr.rigs(),
+    setlistsOverview(),
+    globalEqView().catch(() => null),
+    drumsView().catch(() => null),
+    exportRigSnapshot().catch(() => null),
+  ]);
+  const setlists = await Promise.all(slOver.setlists.map((s) => setlistDetail(s.id).catch(() => s)));
+  return {
+    format: 'headrush-unit-backup/v1',
+    backedUpAt: new Date().toISOString(),
+    unit: hr.status(),
+    rigs,
+    setlists,
+    globalEq: eq,
+    drums,
+    loadedRigSnapshot: loadedRig,
+  };
 }
 
 // ---- Footswitches, scenes, tuner --------------------------------------------------------
@@ -947,6 +1092,49 @@ http.createServer(async (req, res) => {
     if (url.pathname === '/api/rig/saveas' && req.method === 'POST') {
       const { name } = await readBody(req);
       return json(res, 200, await saveRigAs(name));
+    }
+    if (url.pathname === '/api/rig/new' && req.method === 'POST') {
+      const { force } = await readBody(req);
+      return json(res, 200, await makeNewRig(!!force));
+    }
+    if (url.pathname === '/api/rig/rename' && req.method === 'POST') {
+      return json(res, 200, await renameRig(await readBody(req)));
+    }
+    if (url.pathname === '/api/rig/delete' && req.method === 'POST') {
+      const { id } = await readBody(req);
+      return json(res, 200, await deleteRig(id));
+    }
+    if (url.pathname === '/api/rig/info') {
+      const id = url.searchParams.get('id');
+      if (!id) return json(res, 400, { error: 'id required' });
+      const count = await hr.call(SETLISTS, 'numSetlistsContainingRig', [id]).catch(() => 0);
+      return json(res, 200, { id, setlistCount: count });
+    }
+    if (url.pathname === '/api/rig/color' && req.method === 'POST') {
+      const { color } = await readBody(req);
+      return json(res, 200, await setRigColor(Number(color)));
+    }
+    if (url.pathname === '/api/rig/export') {
+      const snap = await exportRigSnapshot();
+      const fname = `${cleanName(snap.rig.name) || 'rig'}.hr-rig.json`;
+      res.writeHead(200, {
+        'Content-Type': 'application/json',
+        'Content-Disposition': `attachment; filename="${fname}"`,
+      });
+      return res.end(JSON.stringify(snap, null, 2));
+    }
+    if (url.pathname === '/api/rig/import' && req.method === 'POST') {
+      const { snapshot } = await readBody(req);
+      return json(res, 200, await importRigSnapshot(snapshot));
+    }
+    if (url.pathname === '/api/backup') {
+      const data = await fullUnitBackup();
+      const day = new Date().toISOString().slice(0, 10);
+      res.writeHead(200, {
+        'Content-Type': 'application/json',
+        'Content-Disposition': `attachment; filename="headrush-backup-${day}.json"`,
+      });
+      return res.end(JSON.stringify(data, null, 2));
     }
     if (url.pathname === '/api/rig/dialog' && req.method === 'POST') {
       // Only the two answers that never write a rig. Saving isn't wired up until it's tested.

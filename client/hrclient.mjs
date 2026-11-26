@@ -254,7 +254,7 @@ export class HeadRush extends EventEmitter {
   ls(dir = '', files = false) { return this.call('/Evil/API/FileAccess', 'ls', [dir, files ? 1 : 0]); }
   async rigs() {
     const v = await this.get('/Evil/API/Rigs');
-    return { loaded: { id: v.loadedID, name: v.loadedName, dirty: v.dirty },
+    return { loaded: { id: v.loadedID, name: v.loadedName, dirty: v.dirty, color: v.loadedColor },
              all: v.AllRigIds.map((id, i) => ({ id, name: v.AllRigNames[i], color: v.AllRigColors[i] })) };
   }
 

@@ -66,13 +66,60 @@ function write(path, key, value) {
 const editedRecently = (path, key) => performance.now() - (recentlyEdited.get(`${path}.${key}`) ?? -1e9) < 600;
 
 // ---- Header & chain ---------------------------------------------------------------------
+const RIG_COLOURS = [
+  ['Off', '#5b6068'], ['Green', '#3ddc97'], ['Dark Green', '#2fa36e'], ['Yellow', '#f2d24b'],
+  ['Orange', '#f29a3b'], ['Red', '#e5534b'], ['Pink', '#f06ab4'], ['Purple', '#a66cf2'],
+  ['Blue', '#4b8bf2'], ['Light Blue', '#5cc8f2'], ['White', '#e8eaed'], ['Grey', '#8b9098'],
+  ['Turquoise', '#33d1c4'], ['Black', '#32363c'],
+];
+const rigColorHex = (idx) => (RIG_COLOURS[idx] ?? RIG_COLOURS[0])[1];
+const rigColorName = (idx) => (RIG_COLOURS[idx] ?? RIG_COLOURS[0])[0];
+
 function renderHeader() {
   const { rig, tempo } = S.state;
   $('#rigName').textContent = rig.name;
   $('#dirty').hidden = !(rig.dirty || S.edited);
   if (S.rigs) $('#setlistName').textContent = S.rigs.setlist.name;
   $('#tempo').textContent = fmt(tempo.format ?? '%.1f', tempo.real);
+  const cIdx = rig.color ?? S.rigs?.loaded?.color ?? 0;
+  $('#rigColorDot').style.background = rigColorHex(cIdx);
+  $('#rigColorBtn').title = `Rig color: ${rigColorName(cIdx)} (click to change)`;
 }
+
+function openRigColorPop() {
+  const cur = S.state?.rig?.color ?? S.rigs?.loaded?.color ?? 0;
+  $('#rigColorPop').replaceChildren(
+    el('div', { class: 'label' }, 'Rig colour'),
+    el('div', { class: 'swatch-grid' }, ...RIG_COLOURS.slice(1).map(([name, hex], i) => {
+      const idx = i + 1;
+      return el('button', {
+        class: `swatch ${idx === cur ? 'active' : ''}`,
+        title: name,
+        'aria-label': name,
+        onclick: async () => {
+          $('#rigColorPop').hidden = true;
+          try {
+            await post('/api/rig/color', { color: idx });
+            if (S.state?.rig) S.state.rig.color = idx;
+            if (S.rigs?.loaded) S.rigs.loaded.color = idx;
+            renderHeader();
+            loadRigsSoon();
+          } catch (e) { toast(e.message); }
+        },
+      }, el('span', { class: 'sw-dot', style: `background:${hex}` }), el('span', {}, name));
+    })));
+  $('#rigColorPop').hidden = false;
+}
+$('#rigColorBtn').addEventListener('click', (e) => {
+  e.stopPropagation();
+  $('#rigMenu').hidden = true;
+  if ($('#rigColorPop').hidden) openRigColorPop(); else $('#rigColorPop').hidden = true;
+});
+$('#rigMenuBtn').addEventListener('click', (e) => {
+  e.stopPropagation();
+  $('#rigColorPop').hidden = true;
+  $('#rigMenu').hidden = !$('#rigMenu').hidden;
+});
 
 // Unit artwork is off by default: it belongs to HeadRush, is served by the unit itself, and
 // can't ship with this app. The setting is per browser.
@@ -121,6 +168,8 @@ $('#routingBtn').addEventListener('click', (e) => {
 document.addEventListener('click', (e) => {
   if (!e.target.closest('.routing-wrap')) $('#routingMenu').hidden = true;
   if (!e.target.closest('.preset-wrap')) document.querySelectorAll('.preset-menu').forEach((m) => { m.hidden = true; });
+  if (!e.target.closest('#rigColorBtn') && !e.target.closest('#rigColorPop')) $('#rigColorPop').hidden = true;
+  if (!e.target.closest('#rigMenuBtn') && !e.target.closest('#rigMenu')) $('#rigMenu').hidden = true;
 });
 
 function setOn(slot, on) {
@@ -671,7 +720,19 @@ function renderRigs() {
     .map((r) => el('li', {
       class: r.id === v.loaded.id && r.sr === (v.loaded.sr ?? '') ? 'loaded' : '',
       onclick: () => { closeDrawer(); switchRig(() => post('/api/rig/load', { id: r.id, sr: r.sr, force: S.force })); },
-    }, el('span', { class: 'n' }, String(r.i + 1)), el('span', {}, r.name))));
+    },
+      el('span', { class: 'n' }, String(r.i + 1)),
+      el('span', { class: 'rig-dot', style: `background:${rigColorHex(r.color)}`, title: rigColorName(r.color) }),
+      el('span', { class: 'rig-row-name' }, r.name),
+      el('span', { class: 'rig-row-acts' },
+        el('button', {
+          class: 'mini-btn', title: `Rename “${r.name}”`, 'aria-label': 'Rename rig',
+          onclick: (e) => { e.stopPropagation(); renameRigModal(r); },
+        }, '✎'),
+        el('button', {
+          class: 'mini-btn danger', title: `Delete “${r.name}”`, 'aria-label': 'Delete rig',
+          onclick: (e) => { e.stopPropagation(); deleteRigModal(r); },
+        }, '×')))));
 }
 
 // Every way of changing rig goes through here so unsaved edits are never lost silently.
@@ -731,6 +792,85 @@ function toast2(msg) { const t = $('#toast'); t.classList.add('ok'); toast(msg);
 
 $('#saveRig').addEventListener('click', saveCurrent);
 $('#saveRigAs').addEventListener('click', saveAs);
+
+const newRig = () => switchRig(() => post('/api/rig/new', { force: S.force }));
+
+async function renameRigModal(target) {
+  const id = target?.id ?? S.state?.rig?.id;
+  const curName = target?.name ?? S.state?.rig?.name ?? '';
+  if (!id) return;
+  let renamed;
+  const c = await modal(`Rename “${curName}”`,
+    'Enter a new name for this rig on the unit.',
+    [{ label: 'Cancel' }, {
+      label: 'Rename', primary: true,
+      run: async (val) => { renamed = await post('/api/rig/rename', { id, name: val }); },
+    }],
+    { input: curName });
+  if (c === 'Rename' && renamed) {
+    toast2(`Renamed rig to “${renamed.name}”`);
+    loadRigs();
+    refresh();
+  }
+}
+
+async function deleteRigModal(target) {
+  const id = target?.id ?? S.state?.rig?.id;
+  const name = target?.name ?? S.state?.rig?.name ?? '';
+  if (!id) return;
+  let info = { setlistCount: 0 };
+  try { info = await (await fetch(`/api/rig/info?id=${encodeURIComponent(id)}`)).json(); } catch {}
+  const warn = info.setlistCount > 0 ? ` It is currently in ${info.setlistCount} setlist${info.setlistCount === 1 ? '' : 's'}.` : '';
+  const c = await modal(`Delete “${name}”?`,
+    `This permanently deletes “${name}” from the unit and can’t be undone.${warn}`,
+    [{ label: 'Cancel' }, {
+      label: 'Delete', danger: true,
+      run: () => post('/api/rig/delete', { id }),
+    }]);
+  if (c === 'Delete') {
+    toast2(`Deleted “${name}”`);
+    loadRigs();
+    refresh();
+  }
+}
+
+function downloadFile(url) {
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = '';
+  document.body.append(a);
+  a.click();
+  a.remove();
+}
+
+async function handleImportRigFile(file) {
+  if (!file) return;
+  let snapshot;
+  try { snapshot = JSON.parse(await file.text()); }
+  catch { return toast('Could not parse JSON file'); }
+  if (snapshot?.format !== 'headrush-rig-snapshot/v1') {
+    return toast('Unsupported file format (expected a .hr-rig.json snapshot exported by HeadRush Control)');
+  }
+  const c = await modal(`Import “${snapshot.rig?.name ?? file.name}”?`,
+    'Loads the snapshot’s routing, blocks, parameters, and tempo into the current live edit buffer. Nothing is saved until you click Save or Save as….',
+    [{ label: 'Cancel' }, {
+      label: 'Import into buffer', primary: true,
+      run: () => post('/api/rig/import', { snapshot }),
+    }]);
+  if (c === 'Import into buffer') {
+    toast2(`Imported “${snapshot.rig?.name ?? file.name}” — click Save or Save as… to keep it`);
+    refresh();
+  }
+}
+
+$('#actNewRig').addEventListener('click', () => { $('#rigMenu').hidden = true; newRig(); });
+$('#drawerNewRig').addEventListener('click', () => { closeDrawer(); newRig(); });
+$('#actRenameRig').addEventListener('click', () => { $('#rigMenu').hidden = true; renameRigModal(); });
+$('#actDeleteRig').addEventListener('click', () => { $('#rigMenu').hidden = true; deleteRigModal(); });
+$('#actExportRig').addEventListener('click', () => { $('#rigMenu').hidden = true; downloadFile('/api/rig/export'); toast2('Exporting current rig snapshot…'); });
+$('#actBackupUnit').addEventListener('click', () => { $('#rigMenu').hidden = true; downloadFile('/api/backup'); toast2('Downloading full unit backup…'); });
+$('#actImportRig').addEventListener('click', () => { $('#rigMenu').hidden = true; $('#importRigInput').value = ''; $('#importRigInput').click(); });
+$('#importRigInput').addEventListener('change', (e) => handleImportRigFile(e.target.files?.[0]));
 
 function openDrawer() { $('#drawer').hidden = false; $('#scrim').hidden = false; loadRigs(); $('#rigSearch').focus(); }
 function closeDrawer() { $('#drawer').hidden = true; $('#scrim').hidden = true; }
@@ -805,8 +945,9 @@ function onChange({ path, prop, value }) {
   if (!S.state) return;
   if (path === '/Evil/API/Rigs') {
     if (prop === 'dirty') { S.state.rig.dirty = value; renderHeader(); }
+    if (prop === 'loadedColor') { S.state.rig.color = value; renderHeader(); loadRigsSoon(); }
     if (prop === 'loadedID' || prop === 'loadedName') refreshSoon();
-    if (['loadedID', 'loadedSrID', 'RigIds'].includes(prop)) loadRigsSoon();
+    if (['loadedID', 'loadedSrID', 'RigIds', 'RigColors', 'AllRigNames'].includes(prop)) loadRigsSoon();
     return;
   }
   if (path === '/Evil/API/Setlists') return loadRigsSoon();

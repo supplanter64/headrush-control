@@ -10,6 +10,10 @@
   <header>
     <div class="rig">
       <button class="step" id="prevRig" title="Previous rig (←)">‹</button>
+      <div class="pop-wrap">
+        <button class="color-dot-btn" id="rigColorBtn" title="Change rig color" aria-label="Rig color"><span class="color-dot" id="rigColorDot"></span></button>
+        <div class="popover color-pop" id="rigColorPop" hidden></div>
+      </div>
       <button class="rig-pick" id="openRigs" title="Choose a rig">
         <span class="label" id="setlistName">Rig</span>
         <h1 id="rigName">—</h1>
@@ -19,6 +23,20 @@
       <div class="save">
         <button id="saveRig" title="Save over the loaded rig">Save</button>
         <button id="saveRigAs" title="Save as a new rig">Save as…</button>
+        <div class="pop-wrap">
+          <button id="rigMenuBtn" class="icon-btn" title="New, rename, delete, export/import rig & unit backup" aria-label="Rig actions">⋯</button>
+          <div id="rigMenu" class="preset-menu rig-menu" hidden>
+            <button id="actNewRig">New rig</button>
+            <button id="actRenameRig">Rename rig…</button>
+            <div class="menu-sep"></div>
+            <button id="actExportRig">Export rig (.json)</button>
+            <button id="actImportRig">Import rig snapshot…</button>
+            <button id="actBackupUnit">Backup unit (.json)</button>
+            <div class="menu-sep"></div>
+            <button id="actDeleteRig" class="danger">Delete rig…</button>
+          </div>
+        </div>
+        <input id="importRigInput" type="file" accept=".json,application/json" hidden>
       </div>
     </div>
     <div class="right">
@@ -59,6 +77,9 @@
     </div>
     <input id="rigSearch" type="search" placeholder="Search rigs" autocomplete="off">
     <ol id="rigList" class="rig-list"></ol>
+    <div class="drawer-foot">
+      <button class="ghost" id="drawerNewRig">+ New rig</button>
+    </div>
   </aside>
   <div id="scrim" class="scrim" hidden></div>
 
