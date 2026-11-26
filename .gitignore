@@ -1,8 +1,10 @@
 # macOS
 .DS_Store
 
-# Hardware storage dump (700+ MB of rigs, IRs, NAM models, audio)
+# Hardware storage dumps (rigs, IRs, NAM models, clones, audio)
 HeadRushFlexPrime/
+HeadRushCore/
+HeadRushPrime/
 
 # Generated device API snapshots (re-generatable via backup/dump.mjs)
 backup/*.json

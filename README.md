@@ -35,19 +35,20 @@ HR_HOST=headrushflexprime.local PORT=8787 node client/server.mjs
 ## Web UI Features
 
 ### Editor (`/`)
-- **Signal Chain Diagram**: All 14 slots and all 5 HeadRush signal routings (`Straight Path`, `Middle Split 3-4-3 / 5-3-3 / 7-2-3`, `Immediate Split`) with custom SVG category icons (optional toggle for unit-hosted artwork), click-to-edit, click/double-click bypass, and drag-and-drop block reordering.
+- **Signal Chain Diagram**: All 14 slots and dynamic signal routings — 5 guitar routings (`Straight Path`, `Middle Split 3-4-3 / 5-3-3 / 7-2-3`, `Immediate Split`) plus 5 Vocal & Dual-Instrument routings (`Vocal Straight`, `Dual Path 7-7 / 4-10 / 2-12`, `Dual Guitar`) automatically unlocked on vocal-capable units (Core / Prime) — with custom SVG category icons (including Vocal), optional unit artwork, click/double-click bypass, and drag-and-drop block reordering.
 - **Block Parameter Editor**: Rotary SVG knobs (drag, Shift-drag for fine control, scroll wheel, double-click to reset), toggles, dropdowns, dual A/B parameter groups, Slot EQ & mix, plus live **Unit File Browser** (`Browse`) for NAM models, Amp Clones, SuperClones, IRs, and Reverbs.
 - **Model & Preset Management**: 3-column model/preset browser (respecting the unit's DSP & 2-instance availability flags), plus inline **Preset** switcher and **`⋯`** menu to **Save**, **Rename**, and **Delete** custom user presets (factory `+` presets are protected).
 - **Rig Management & Snapshots**: Rig drawer with search, color tags, `+ New rig`, inline `Rename` / `Delete`, header color-tag picker, `Save` / `Save as…` with unsaved-edit protection, **Export rig (`.hr-rig.json`)**, **Import rig snapshot**, and **Full Unit Backup (`.json`)**.
 - **Setlist Manager** (*Rig Drawer → Manage*): Create, rename, delete, add/remove rigs, and reorder rigs in setlists (with read-only protection for `HeadRush Cloud`).
-- **Hardware Assignments** (*Assign*): Full 6-footswitch card grid (Toggle / Hold / Scene modes, custom labels, target blocks & operations, State 1 / State 2 scene editing, LED colors, per-slot On/Off/No change & presets) plus **Expression Pedals** (`Pedal 1` onboard A/B & `Pedal 2` external with 4 block/parameter/Min%/Max% slots).
+- **Hardware Assignments** (*Assign*): Automatically detects unit switch count — **6** on Flex Prime, **8** on Prime, **10** on Core (grouped into **Bank A 1–5** and **Bank B 6–10** with an All/Bank A/Bank B filter) — with Toggle / Hold / Scene modes, custom labels, target blocks & operations, State 1 / State 2 scene editing, LED colors, per-slot On/Off/No change & presets, plus **Expression Pedals** (`Pedal 1` A/B & `Pedal 2` external).
+- **Mic / Vocal Dry Out** (*Mic*, shown automatically on units with `hasVocals`): Controls `/Evil/Engine/Mic` and `/Evil/Engine/MicDryOut` (Active toggle, Dry Out presets, Volume, Gate Thresh, High Pass, Comp Thresh, Comp Make-Up, and 4-band Channel EQ).
 - **Global EQ** (*EQ*): Main Out and Amp Out 4-band parametric EQ with live 400-point DSP frequency response curve, Master Gain, Shelf/Cut toggles, and Reset.
 - **Drum Machine** (*Drums*): Play/Stop, Mute, Fill, Bridge, Outro, Accent, Style/Pattern/Kit selectors, Volume & Intensity sliders, Auto tempo / Count-in / Auto fill, and live bar/beat readout.
 - **Tempo & Tap Tempo** (*Tempo*): Rolling-average Tap Tempo pad, `−1`/`+1` nudges, and direct BPM entry (`30–240 BPM`).
-- **Connection & LAN QR** (*Live* indicator): Displays resolved unit hostname/IP, device ID, live DSP CPU %, manual host switcher, `Auto-discover`, `Scan LAN`, and a scannable SVG QR code for opening `/perform` or `/` on an iPad or phone.
+- **Connection & LAN QR** (*Live* indicator): Displays resolved unit hostname/IP, device model, live DSP CPU %, manual host switcher, `Auto-discover`, `Scan LAN`, and a scannable SVG QR code for opening `/perform` or `/` on an iPad or phone.
 
 ### Performance Mode (`/perform`)
-- Stage-ready layout with large rig title, next-rig preview, prev/next stepping (`←`/`→`), 6 tactile footswitch/scene pads (`1`–`6`), full-screen chromatic **Tuner** (`t`), **Global EQ**, **Drums**, **Tap Tempo**, Connection/QR popover, and Screen Wake Lock.
+- Stage-ready layout with large rig title, next-rig preview, prev/next stepping (`←`/`→`), adaptive **6 / 8 / 10** footswitch/scene pads (with a **Bank A / Bank B / All** switcher on 10-switch Core units; keyboard shortcuts `1`–`9`, `0` for FS 10, `b` to cycle banks), full-screen chromatic **Tuner** (`t`), **Mic** (on Core/Prime), **Global EQ**, **Drums**, **Tap Tempo**, Connection/QR popover, and Screen Wake Lock.
 
 ## Read-Only CLI (`client/hr.mjs`)
 

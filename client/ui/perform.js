@@ -1,5 +1,5 @@
-// Performance view: big rig name, prev/next, the unit's six footswitches, and the tuner.
-import { initConnectionPanel, initTempoPanel, initDrumsPanel, initGlobalEqPanel } from './tools.js';
+// Performance view: big rig name, prev/next, dynamic 6/8/10 footswitches (with Bank A/B on Core), and tuner.
+import { initConnectionPanel, initTempoPanel, initDrumsPanel, initGlobalEqPanel, initMicPanel } from './tools.js';
 const $ = (s) => document.querySelector(s);
 const el = (tag, attrs = {}, ...kids) => {
   const n = document.createElement(tag);
@@ -26,7 +26,14 @@ const COLOURS = {
   Turquoise: '#33d1c4', Black: '#5b6068',
 };
 
-const S = { rigs: null, switches: [], edited: false, tuner: { on: false }, tempo: null };
+const S = {
+  rigs: null,
+  switches: [],
+  bank: window.innerWidth <= 640 ? 'A' : 'all', // 'all' | 'A' | 'B' (used on 10-switch Core)
+  edited: false,
+  tuner: { on: false },
+  tempo: null,
+};
 
 let toastTimer;
 function toast(msg, ok = false) {
@@ -95,18 +102,42 @@ async function loadSwitches() {
   renderSwitches();
 }
 
+function renderBankBar() {
+  const bar = $('#bankBar');
+  const isBanked = S.switches.length === 10;
+  bar.hidden = !isBanked;
+  if (!isBanked) return;
+  const btn = (mode, label) => el('button', {
+    class: `bank-btn ${S.bank === mode ? 'active' : ''}`,
+    onclick: () => { S.bank = mode; renderSwitches(); },
+  }, label);
+  bar.replaceChildren(btn('A', 'Bank A (1–5)'), btn('B', 'Bank B (6–10)'), btn('all', 'All (10)'));
+}
+
 function renderSwitches() {
-  $('#switches').replaceChildren(...S.switches.map((f) => {
+  renderBankBar();
+  const isBanked = S.switches.length === 10;
+  const visible = isBanked && S.bank === 'A' ? S.switches.slice(0, 5)
+    : isBanked && S.bank === 'B' ? S.switches.slice(5, 10)
+    : S.switches;
+  const cols = visible.length === 10 || visible.length === 5 ? 'cols-5'
+    : visible.length === 8 ? 'cols-4'
+    : 'cols-3';
+  const grid = $('#switches');
+  grid.className = `switches ${cols} ${visible.length === 10 ? 'dense' : ''}`;
+  grid.replaceChildren(...visible.map((f) => {
     const usable = f.mode === 'scene' || (f.mode === 'toggle' && f.module && f.module !== 'Unassigned');
     const lit = f.mode === 'scene' ? f.active : f.on;
     const sub = f.mode === 'scene' ? 'Scene' : f.mode === 'hold' ? 'Hold (unit only)' : (f.module && f.module !== f.text ? f.module : 'Toggle');
+    const numLabel = f.bank ? `${f.bank}${f.n <= 5 ? f.n : f.n - 5} · ${f.n}` : String(f.n);
     return el('button', {
       class: `fs ${lit ? 'lit' : ''} ${usable ? '' : 'disabled'}`,
       style: `--c: ${COLOURS[f.colour] ?? COLOURS.Green}`,
+      'data-n': String(f.n),
       onclick: () => usable && press(f),
       'aria-pressed': String(!!lit),
     },
-      el('span', { class: 'fs-num' }, String(f.n)),
+      el('span', { class: 'fs-num' }, numLabel),
       f.mode === 'scene' && f.active && f.states > 1 ? el('span', { class: 'fs-state' }, `State ${(f.state ?? 0) + 1}`) : '',
       el('span', { class: 'fs-text' }, f.text || '—'),
       el('span', { class: 'fs-sub' }, sub));
@@ -153,7 +184,7 @@ function onChange({ path, prop, value }) {
   }
   if (path === '/Evil/API/Setlists') { rigT = soon(loadRigs, rigT); return; }
   if (path === '/Evil/Engine/FootSwitch') {
-    const m = /^(FootSwitchOn|SceneActive|SceneState|FootSwitchText|FootSwitchColour|ModeNew|Module)(\d)$/.exec(prop);
+    const m = /^(FootSwitchOn|SceneActive|SceneState|FootSwitchText|FootSwitchColour|ModeNew|Module)(\d+)$/.exec(prop);
     if (!m) return;
     if (['FootSwitchOn', 'SceneActive', 'SceneState'].includes(m[1])) {
       const f = S.switches[+m[2] - 1];
@@ -171,12 +202,14 @@ function onChange({ path, prop, value }) {
   }
   if (path === '/Evil/Engine/DrumsCtrl') { drumsPanel.onChange(prop, value); return; }
   if (path === '/Evil/Engine/GlobalEQMain' || path === '/Evil/Engine/GlobalEQAmp') { eqPanel.onChange(path, prop, value); return; }
+  if (path === '/Evil/Engine/Mic' || path === '/Evil/Engine/MicDryOut') { micPanel.onChange(path, prop, value); return; }
 }
 
 const connPanel = initConnectionPanel({ button: $('#conn'), toast, defaultQr: 'perform' });
 const tempoPanel = initTempoPanel({ button: $('#tempoBtn'), getBpm: () => S.tempo, toast });
 const drumsPanel = initDrumsPanel({ button: $('#drumsBtn'), toast });
 const eqPanel = initGlobalEqPanel({ button: $('#eqBtn'), toast });
+const micPanel = initMicPanel({ button: $('#micBtn'), toast });
 
 function connect() {
   const es = new EventSource('/events');
@@ -185,7 +218,7 @@ function connect() {
   es.addEventListener('device', (e) => {
     const d = JSON.parse(e.data);
     connPanel.onDeviceEvent(d);
-    if (d.connected) { loadRigs(); loadSwitches(); drumsPanel.reload(); eqPanel.reload(); }
+    if (d.connected) { loadRigs(); loadSwitches(); drumsPanel.reload(); eqPanel.reload(); micPanel.reload(); }
   });
   es.onerror = () => { $('#conn').className = 'conn off'; $('#connText').textContent = 'Bridge offline'; };
 }
@@ -196,10 +229,18 @@ $('#tunerBtn').addEventListener('click', () => setTuner(true));
 $('#tunerClose').addEventListener('click', () => setTuner(false));
 document.addEventListener('keydown', (e) => {
   if (!$('#modal').hidden) return;
+  if (e.target.matches('input, select, textarea')) return;
   if (e.key === 'ArrowLeft') step(-1);
   else if (e.key === 'ArrowRight') step(1);
   else if (e.key === 't') setTuner(!S.tuner.on);
-  else if (/^[1-6]$/.test(e.key)) { const f = S.switches[+e.key - 1]; if (f) $('#switches').children[+e.key - 1]?.click(); }
+  else if (e.key === 'b' && S.switches.length === 10) {
+    S.bank = S.bank === 'A' ? 'B' : S.bank === 'B' ? 'all' : 'A';
+    renderSwitches();
+  } else if (/^[0-9]$/.test(e.key)) {
+    const n = e.key === '0' ? 10 : +e.key;
+    const btn = $(`#switches .fs[data-n="${n}"]`);
+    if (btn) btn.click();
+  }
 });
 
 // Keep the screen awake on stage (works on localhost/https; silently skipped elsewhere).

@@ -71,12 +71,47 @@ hr.on('change', (c) => {
   broadcast('change', c);
 });
 hr.on('notification', (m) => { if (m.notification !== 'propertyValueChanged') broadcast('structure', m); });
+// Block categories and detected footswitch count are cached per connected unit.
+let fsCountCache = null;
+const PRODUCT_NAMES = {
+  HG12: 'HeadRush Flex Prime',
+  HV01: 'HeadRush Core',
+  HG11: 'HeadRush Prime',
+};
+
+async function footswitchCount() {
+  if (fsCountCache) return fsCountCache;
+  const m = await hr.schema(FS).catch(() => null);
+  const nums = Object.keys(m?.properties ?? {})
+    .map((k) => /^FootSwitchOn(\d+)$/.exec(k))
+    .filter(Boolean)
+    .map((x) => Number(x[1]));
+  return (fsCountCache = nums.length ? Math.max(...nums) : 6);
+}
+
+async function capabilitiesView(rigsObj) {
+  const [r, count] = await Promise.all([
+    rigsObj ? Promise.resolve(rigsObj) : hr.get(RIGS).catch(() => ({})),
+    footswitchCount(),
+  ]);
+  return {
+    product: r.product ?? null,
+    modelName: PRODUCT_NAMES[r.product] ?? r.product ?? null,
+    footswitches: count,
+    banks: count === 10 ? 2 : 1,
+    hasVocals: !!r.hasVocals,
+    hasAltOut: !!r.hasAltOut,
+    hasExtAmp: !!r.hasExtAmp,
+    hasSeperateOutput: !!r.hasSeperateOutput,
+  };
+}
+
 hr.on('open', () => {
   console.log(`connected to ${unitLabel()}`);
   broadcast('device', hr.status());
 });
 hr.on('close', () => broadcast('device', hr.status()));
-hr.on('host', () => { catalog = null; categories.clear(); broadcast('device', hr.status()); });
+hr.on('host', () => { catalog = null; fsCountCache = null; categories.clear(); broadcast('device', hr.status()); });
 hr.on('error', () => broadcast('device', hr.status()));
 hr.connect().catch((e) => console.error('unit:', e.message)); // keeps retrying on its own
 
@@ -137,7 +172,8 @@ async function blockView(name) {
                         SltEQQ: 'Q', SltMix: 'Mix', SltPhase: 'Phase L', SltPhaseR: 'Phase R' };
   const slot = Object.keys(SLOT_LABELS).filter((k) => props[k] && !shown.has(k)).map((k) => describe(k, SLOT_LABELS[k])).filter(Boolean);
   groups.push({ title: 'Slot EQ & mix', controls: slot });
-  const category = ['Input', 'Output', 'Mix'].includes(name) ? name : await categoryOf(name);
+  const IO_BLOCKS = ['Input', 'Output', 'Mix', 'Input Vocal', 'Output Vocal'];
+  const category = IO_BLOCKS.includes(name) ? name : await categoryOf(name);
   return { name, path: p, on: v.On, preset: v.PresetName, category, groups: groups.filter((g) => g.controls.length) };
 }
 
@@ -343,8 +379,8 @@ const MODES = ['toggle', 'hold', 'scene'];
 const PALETTE = ['Off', 'Green', 'Dark Green', 'Yellow', 'Orange', 'Red', 'Pink', 'Purple', 'Blue', 'Light Blue', 'White', 'Grey', 'Turquoise', 'Black'];
 
 async function footswitches() {
-  const f = await hr.get(FS);
-  return Array.from({ length: 6 }, (_, i) => {
+  const [f, count] = await Promise.all([hr.get(FS), footswitchCount()]);
+  return Array.from({ length: count }, (_, i) => {
     const n = i + 1;
     return {
       n, mode: MODES[f[`ModeNew${n}`]] ?? 'toggle',
@@ -352,12 +388,14 @@ async function footswitches() {
       module: f[`Module${n}`], on: !!f[`FootSwitchOn${n}`],
       active: !!f[`SceneActive${n}`], state: f[`SceneState${n}`], states: f[`SceneNumberOfStates${n}`],
       colour: PALETTE[f[`FootSwitchColour${n}`]] ?? 'Off',
+      bank: count === 10 ? (n <= 5 ? 'A' : 'B') : null,
     };
   });
 }
 
 async function pressFootswitch(n) {
-  if (!Number.isInteger(n) || n < 1 || n > 6) throw Object.assign(new Error('footswitch must be 1-6'), { status: 400 });
+  const count = await footswitchCount();
+  if (!Number.isInteger(n) || n < 1 || n > count) throw Object.assign(new Error(`footswitch must be 1–${count}`), { status: 400 });
   const f = await hr.get(FS);
   const mode = MODES[f[`ModeNew${n}`]];
   if (mode === 'scene') return hr.setParams(FS, { [`SceneActive${n}`]: true });
@@ -501,12 +539,14 @@ async function moveBlock(from, to) {
 async function statusView() {
   const unit = hr.status();
   if (unit.connected) {
-    const [rigs, cpu] = await Promise.all([
+    const [rigs, cpu, caps] = await Promise.all([
       hr.get(RIGS).catch(() => null),
       hr.readParams('/Evil/Engine/CPUMeter').catch(() => null),
+      capabilitiesView().catch(() => null),
     ]);
-    if (rigs?.product) unit.product = rigs.product;
+    if (rigs?.product) unit.product = PRODUCT_NAMES[rigs.product] ?? rigs.product;
     if (typeof cpu?.CPUTimeSmoothed?.real === 'number') unit.cpu = Math.round(cpu.CPUTimeSmoothed.real);
+    if (caps) unit.capabilities = caps;
   }
   return { unit, bridge: bridgeInfo() };
 }
@@ -578,7 +618,8 @@ const PEDAL_PATHS = { 1: '/Evil/Engine/Pedal1', 2: '/Evil/Engine/Pedal2' };
 
 async function footswitchAssignView(n, f) {
   const mod = f[`Module${n}`] ?? 'Unassigned';
-  const [ops, enabled] = mod && mod !== 'Unassigned'
+  const modeName = MODES[f[`ModeNew${n}`]] ?? 'toggle';
+  const [ops, enabled] = modeName !== 'scene' && mod && mod !== 'Unassigned'
     ? await Promise.all([
         hr.call(FS, 'operationList', [n - 1, mod]).catch(() => []),
         hr.call(FS, 'operationEnableList', [n - 1, mod]).catch(() => []),
@@ -653,13 +694,16 @@ async function pedalAssignView(num) {
 }
 
 async function assignView() {
-  const [f, pedal1, pedal2] = await Promise.all([hr.get(FS), pedalAssignView(1), pedalAssignView(2)]);
-  const switches = await Promise.all(Array.from({ length: 6 }, (_, i) => footswitchAssignView(i + 1, f)));
-  return { palette: PALETTE, switches, pedals: [pedal1, pedal2] };
+  const [f, count, pedal1, pedal2, caps] = await Promise.all([
+    hr.get(FS), footswitchCount(), pedalAssignView(1), pedalAssignView(2), capabilitiesView(),
+  ]);
+  const switches = await Promise.all(Array.from({ length: count }, (_, i) => footswitchAssignView(i + 1, f)));
+  return { palette: PALETTE, count, banks: count === 10 ? 2 : 1, capabilities: caps, switches, pedals: [pedal1, pedal2] };
 }
 
 async function updateFootswitchAssign(n, props = {}, createState2 = false) {
-  if (!Number.isInteger(n) || n < 1 || n > 6) throw Object.assign(new Error('footswitch must be 1–6'), { status: 400 });
+  const count = await footswitchCount();
+  if (!Number.isInteger(n) || n < 1 || n > count) throw Object.assign(new Error(`footswitch must be 1–${count}`), { status: 400 });
   if (createState2) {
     await hr.call(FS, 'createNewSceneState', [n - 1, 1]);
   }
@@ -934,17 +978,74 @@ async function updateDrums({ action, props }) {
   return drumsView();
 }
 
+// ---- Mic / Vocal Dry Out (HeadRush Core & Prime with hasVocals) -------------------------
+const MIC_PATHS = { mic: '/Evil/Engine/Mic', dryOut: '/Evil/Engine/MicDryOut' };
+const MIC_PARAMS = [
+  ['Level', 'Volume'], ['GateThresh', 'Gate Thresh'], ['HP', 'High Pass'],
+  ['CompThresh', 'Comp Thresh'], ['CompMakeUp', 'Comp Make-Up'],
+  ['EQLow', 'EQ Low'], ['EQLowMid', 'EQ Low-Mid'], ['EQHighMid', 'EQ High-Mid'], ['EQHigh', 'EQ High'],
+];
+
+async function micOneView(target) {
+  const p = MIC_PATHS[target];
+  const [m, v] = await Promise.all([hr.schema(p), hr.get(p)]);
+  const props = m.properties ?? {};
+  const params = MIC_PARAMS.filter(([k]) => props[k]).map(([k, label]) => {
+    const pm = props[k];
+    const o = pm['x-options'] ?? {};
+    return { key: k, label, value: v[k], min: pm.minimum, max: pm.maximum, format: o.format ?? '%.1f', algo: o.normalizeAlgo ?? 0, def: o.default };
+  });
+  const presets = target === 'dryOut' ? await hr.call(p, 'presets', []).catch(() => []) : [];
+  return {
+    target,
+    path: p,
+    on: !!v.On,
+    eqOn: !!v.EQOn,
+    preset: v.LoadedPreset ?? '',
+    presets,
+    params,
+  };
+}
+
+async function micView() {
+  const r = await hr.get(RIGS).catch(() => ({}));
+  if (!r.hasVocals) return { available: false };
+  try {
+    const [mic, dryOut] = await Promise.all([micOneView('mic'), micOneView('dryOut')]);
+    return { available: true, mic, dryOut };
+  } catch {
+    return { available: false };
+  }
+}
+
+async function updateMic({ target = 'mic', props, preset }) {
+  const p = MIC_PATHS[target];
+  if (!p) throw Object.assign(new Error('target must be "mic" or "dryOut"'), { status: 400 });
+  if (typeof preset === 'string' && preset) {
+    if (target !== 'dryOut') throw Object.assign(new Error('presets only supported on dryOut'), { status: 400 });
+    await hr.call(p, 'loadPreset', [preset]);
+  }
+  if (props && typeof props === 'object') {
+    await hr.setParams(p, props);
+  }
+  return micView();
+}
+
 async function state() {
-  const [rigs, chain, tempo, c] = await Promise.all([
-    hr.rigs(), hr.chain(), hr.readParams('/Evil/Engine/Tempo'), hr.get('/Evil/Engine/Patch/Chain'),
+  const [rigsRaw, rigs, chain, tempo, c] = await Promise.all([
+    hr.get(RIGS), hr.rigs(), hr.chain(), hr.readParams('/Evil/Engine/Tempo'), hr.get('/Evil/Engine/Patch/Chain'),
   ]);
-  const extra = await Promise.all(chain.map(async (s) => {
-    if (!s.path) return {};
-    const [v, category] = await Promise.all([hr.get(s.path).catch(() => ({})), categoryOf(s.name)]);
-    return { on: v.On, doubling: v.Doubling === true, category };
-  }));
+  const [extra, capabilities] = await Promise.all([
+    Promise.all(chain.map(async (s) => {
+      if (!s.path) return {};
+      const [v, category] = await Promise.all([hr.get(s.path).catch(() => ({})), categoryOf(s.name)]);
+      return { on: v.On, doubling: v.Doubling === true, category };
+    })),
+    capabilitiesView(rigsRaw),
+  ]);
   return {
     rig: rigs.loaded,
+    capabilities,
     routing: c.Routing,
     chain: chain.map((s, i) => ({ ...s, ...extra[i] })),
     tempo: tempo.Tempo,
@@ -1025,6 +1126,10 @@ http.createServer(async (req, res) => {
     if (url.pathname === '/api/globaleq') {
       if (req.method === 'POST') return json(res, 200, await updateGlobalEq(await readBody(req)));
       return json(res, 200, await globalEqView());
+    }
+    if (url.pathname === '/api/mic') {
+      if (req.method === 'POST') return json(res, 200, await updateMic(await readBody(req)));
+      return json(res, 200, await micView());
     }
     if (url.pathname === '/api/drums') {
       if (req.method === 'POST') return json(res, 200, await updateDrums(await readBody(req)));

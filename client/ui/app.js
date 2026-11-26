@@ -1,6 +1,6 @@
 // HeadRush Control: browser side. Talks only to the local bridge (server.mjs).
 import { renderChain as renderChainDiagram, routingIcon, ROUTINGS, catInfo, catIcon, escapeHtml } from './chain.js';
-import { initConnectionPanel, initTempoPanel, initDrumsPanel, initGlobalEqPanel } from './tools.js';
+import { initConnectionPanel, initTempoPanel, initDrumsPanel, initGlobalEqPanel, initMicPanel } from './tools.js';
 import { createAssignController } from './assign.js';
 import { createSetlistManager } from './setlists.js';
 const $ = (s) => document.querySelector(s);
@@ -148,7 +148,9 @@ function renderRoutingButton() {
 }
 function openRoutingMenu() {
   const menu = $('#routingMenu');
-  menu.replaceChildren(...ROUTINGS.map((r) => el('button', {
+  const hasVocals = !!S.state?.capabilities?.hasVocals;
+  const list = hasVocals ? ROUTINGS : ROUTINGS.filter((r) => !r.vocal);
+  menu.replaceChildren(...list.map((r) => el('button', {
     class: r.id === S.state.routing ? 'current' : '',
     onclick: () => { menu.hidden = true; setRouting(r.id); },
   }, routingIcon(r.id, 1.3), el('span', {}, r.name))));
@@ -201,18 +203,20 @@ function renderBypass() {
   b.textContent = S.block.on ? 'On' : 'Bypassed';
 }
 
+const IO_NAMES = ['Input', 'Output', 'Mix', 'Input Vocal', 'Output Vocal'];
+
 function renderEditor() {
   const b = S.block;
   S.controls.clear();
-  const io = ['Input', 'Output', 'Mix'].includes(b.name);
+  const io = IO_NAMES.includes(b.name);
   const badge = el('div', { class: 'cat-badge' });
-  if (io) badge.textContent = { Input: 'IN', Output: 'OUT', Mix: 'MIX' }[b.name];
+  if (io) badge.textContent = { Input: 'IN', Output: 'OUT', Mix: 'MIX', 'Input Vocal': 'VOX', 'Output Vocal': 'VOX' }[b.name];
   else { badge.innerHTML = catIcon(b.category); badge.style.setProperty('--cat', catInfo(b.category)[1]); }
   const slot = S.state.chain.find((s) => s.path === b.path);
-  const r = ROUTINGS[S.state.routing ?? 0];
-  const pathOf = (n) => (r.a.includes(n) ? 'Path A' : r.b.includes(n) ? 'Path B' : '');
+  const r = ROUTINGS[S.state.routing ?? 0] ?? ROUTINGS[0];
+  const pathOf = (n) => (r.a?.includes(n) ? 'Path A' : r.b?.includes(n) ? 'Path B' : '');
   const sub = io
-    ? { Input: 'Signal input', Output: 'Signal output', Mix: 'Merge of paths A and B' }[b.name]
+    ? { Input: 'Signal input', Output: 'Signal output', Mix: 'Merge of paths A and B', 'Input Vocal': 'Vocal input', 'Output Vocal': 'Vocal output' }[b.name]
     : [slot && `Slot ${slot.slot}`, slot && pathOf(slot.slot), b.category, S.fsMap?.[b.name], b.preset && `Preset: ${b.preset}`].filter(Boolean).join(' · ');
   const presetSel = slot ? buildPresetPicker(b) : null;
   const head = el('div', { class: 'ed-head' },
@@ -921,8 +925,7 @@ async function refresh() {
     S.fsMap[f.module] = S.fsMap[f.module] ? `${S.fsMap[f.module]} FS${f.n}` : `FS${f.n}`;
   }
   renderHeader();
-  const fixed = ['Input', 'Output', 'Mix'];
-  if (S.selected && !fixed.includes(S.selected) && !S.state.chain.some((s) => s.name === S.selected)) { S.selected = null; S.block = null; $('#editor').replaceChildren(el('div', { class: 'empty' }, 'Select a block in the chain to edit it.')); }
+  if (S.selected && !IO_NAMES.includes(S.selected) && !S.state.chain.some((s) => s.name === S.selected)) { S.selected = null; S.block = null; $('#editor').replaceChildren(el('div', { class: 'empty' }, 'Select a block in the chain to edit it.')); }
   if (S.browse) {
     // Keep the browser open unless its slot changed underneath it.
     const now = S.state.chain.find((s) => s.slot === S.browse.slot && s.path) ?? null;
@@ -958,11 +961,12 @@ function onChange({ path, prop, value }) {
   if (path === '/Evil/Engine/Patch/Chain' && (prop.startsWith('ModuleType') || prop === 'Routing')) return refreshSoon();
   if (path === '/Evil/Engine/FootSwitch') {
     assignCtrl.refreshSoon();
-    if (/^(Module|ModeNew)\d$/.test(prop)) return refreshSoon();
+    if (/^(Module|ModeNew)\d+$/.test(prop)) return refreshSoon();
     return;
   }
   if (path === '/Evil/Engine/Pedal1' || path === '/Evil/Engine/Pedal2') { assignCtrl.refreshSoon(); return; }
   if (path === '/Evil/Engine/GlobalEQMain' || path === '/Evil/Engine/GlobalEQAmp') { eqPanel.onChange(path, prop, value); return; }
+  if (path === '/Evil/Engine/Mic' || path === '/Evil/Engine/MicDryOut') { micPanel.onChange(path, prop, value); return; }
   if (prop === 'Doubling') {
     const slot = S.state.chain.find((s) => s.path === path);
     if (slot) { slot.doubling = value === true; renderChain(); }
@@ -992,6 +996,7 @@ const connPanel = initConnectionPanel({ button: $('#conn'), toast: notify, defau
 const tempoPanel = initTempoPanel({ button: $('#tempoBtn'), getBpm: () => S.state?.tempo?.real, toast: notify });
 const drumsPanel = initDrumsPanel({ button: $('#drumsBtn'), toast: notify });
 const eqPanel = initGlobalEqPanel({ button: $('#eqBtn'), toast: notify });
+const micPanel = initMicPanel({ button: $('#micBtn'), toast: notify });
 const assignCtrl = createAssignController({
   container: $('#editor'),
   presetCache,
@@ -1046,7 +1051,7 @@ function connect() {
   es.addEventListener('device', (e) => {
     const d = JSON.parse(e.data);
     connPanel.onDeviceEvent(d);
-    if (d.connected) { refresh(); loadRigs(); drumsPanel.reload(); eqPanel.reload(); }
+    if (d.connected) { refresh(); loadRigs(); drumsPanel.reload(); eqPanel.reload(); micPanel.reload(); }
   });
   es.onerror = () => { $('#conn').className = 'conn off'; $('#connText').textContent = 'Bridge offline'; };
 }

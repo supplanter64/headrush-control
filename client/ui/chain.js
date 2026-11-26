@@ -4,12 +4,18 @@
 // blocks on a signal line, empty slots as dots, path B on a second line.
 
 // pre: serial slots before the split; a/b: the two parallel paths; post: serial after the merge.
+// Routings 5-9 are available on vocal-capable units (HeadRush Core / Prime, hasVocals = true).
 export const ROUTINGS = [
   { id: 0, name: 'Straight Path', pre: range(1, 14), a: [], b: [], post: [] },
   { id: 1, name: 'Middle Split 3-4-3', pre: range(1, 3), a: range(4, 7), b: range(8, 11), post: range(12, 14) },
   { id: 2, name: 'Middle Split 5-3-3', pre: range(1, 5), a: range(6, 8), b: range(9, 11), post: range(12, 14) },
   { id: 3, name: 'Middle Split 7-2-3', pre: range(1, 7), a: range(8, 9), b: range(10, 11), post: range(12, 14) },
   { id: 4, name: 'Immediate Split', pre: [], a: range(1, 5), b: range(6, 10), post: range(11, 14) },
+  { id: 5, name: 'Vocal Straight', vocal: true, ioKind: 'vox', pre: range(1, 14), a: [], b: [], post: [] },
+  { id: 6, name: 'Dual Path 7-7', vocal: true, dual: 'rows', rowA: range(1, 7), rowB: range(8, 14), a: [], b: [], pre: [], post: [], ioA: 'guit', ioB: 'vox' },
+  { id: 7, name: 'Dual Path 4-10', vocal: true, dual: 'side', leftTop: [1, 2], leftBot: [3, 4], rightTop: range(5, 9), rightBot: range(10, 14), a: [], b: [], pre: [], post: [] },
+  { id: 8, name: 'Dual Path 2-12', vocal: true, dual: 'side', leftTop: [1], leftBot: [2], rightTop: range(3, 8), rightBot: range(9, 14), a: [], b: [], pre: [], post: [] },
+  { id: 9, name: 'Dual Guitar', vocal: true, dual: 'rows', rowA: range(1, 7), rowB: range(8, 14), a: [], b: [], pre: [], post: [], ioA: 'guitA', ioB: 'guitB' },
 ];
 function range(a, b) { return Array.from({ length: b - a + 1 }, (_, i) => a + i); }
 
@@ -18,6 +24,7 @@ const ICONS = {
   amp: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M3 10h18"/><circle cx="7" cy="14" r="1"/><circle cx="12" cy="14" r="1"/><circle cx="17" cy="14" r="1"/>',
   cab: '<rect x="4" y="3" width="16" height="18" rx="2"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/>',
   nam: '<circle cx="6" cy="7" r="2"/><circle cx="6" cy="17" r="2"/><circle cx="18" cy="12" r="2"/><path d="M8 7l8 4.5M8 17l8-4.5M6 9v6"/>',
+  vocal: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3M9 21h6"/>',
   drive: '<path d="M2 12h3l2-6 3 12 3-12 3 12 2-6h4"/>',
   dist: '<path d="M2 12h3v-6h4v12h4v-12h4v12h3v-6h2"/>',
   comp: '<path d="M3 8h13M3 16h13M16 5v14M20 9l-3 3 3 3"/>',
@@ -36,7 +43,7 @@ const ICONS = {
   fx: '<circle cx="12" cy="12" r="8"/><path d="M9 9l6 6M15 9l-6 6"/>',
 };
 const CATS = {
-  Amp: ['amp', '#ef5350'], Clone: ['nam', '#ef5350'], Cab: ['cab', '#c77d4a'],
+  Amp: ['amp', '#ef5350'], Clone: ['nam', '#ef5350'], Cab: ['cab', '#c77d4a'], Vocal: ['vocal', '#33d1c4'],
   Overdrive: ['drive', '#f39c3b'], Distortion: ['dist', '#f36b3b'], Compressor: ['comp', '#d9b53b'],
   'Volume/Dynamics': ['vol', '#9aa3ad'], Dynamics: ['vol', '#9aa3ad'], Eq: ['eq', '#8bc34a'],
   Delay: ['delay', '#3ddc84'], Reverb: ['reverb', '#ef5b9c'], Chorus: ['mod', '#4b8bf2'], Phaser: ['phase', '#5c9cf2'],
@@ -67,23 +74,66 @@ function layout(routing) {
   const r = ROUTINGS[routing] ?? ROUTINGS[0];
   const slots = [], lines = [], dots = [];
   const ioNodes = [];
+  const y1 = TOP + S / 2, y2 = y1 + ROWGAP;
+
+  if (r.dual === 'rows') {
+    // Two independent 7-slot horizontal rows (Dual 7-7 Guitar+Vocal or Dual Guitar).
+    const x0 = IOW + 24;
+    const right = x0 + 7 * P;
+    const isVoxB = r.ioB === 'vox';
+    ioNodes.push({ kind: 'in', name: 'Input', label: isVoxB ? 'IN' : 'IN A', cx: IOW / 2, cy: y1 });
+    r.rowA.forEach((s, i) => slots.push({ slot: s, cx: x0 + (i + 0.5) * P, cy: y1, path: isVoxB ? 'Guitar' : 'A' }));
+    ioNodes.push({ kind: 'out', name: 'Output', label: isVoxB ? 'OUT' : 'OUT A', cx: right + 24 + IOW / 2, cy: y1 });
+    ioNodes.push({ kind: isVoxB ? 'voxIn' : 'in', name: isVoxB ? 'Input Vocal' : 'Input', label: isVoxB ? 'VOX IN' : 'IN B', cx: IOW / 2, cy: y2 });
+    r.rowB.forEach((s, i) => slots.push({ slot: s, cx: x0 + (i + 0.5) * P, cy: y2, path: isVoxB ? 'Vocal' : 'B' }));
+    ioNodes.push({ kind: isVoxB ? 'voxOut' : 'out', name: isVoxB ? 'Output Vocal' : 'Output', label: isVoxB ? 'VOX OUT' : 'OUT B', cx: right + 24 + IOW / 2, cy: y2 });
+    lines.push({ d: `M ${IOW} ${y1} H ${right + 24}` });
+    lines.push({ d: `M ${IOW} ${y2} H ${right + 24}` });
+    return { slots, lines, dots, ioNodes, width: right + 24 + IOW, height: y2 + S / 2 + 34 };
+  }
+
+  if (r.dual === 'side') {
+    // Two independent two-row return paths side-by-side: Vocal (left) and Guitar (right).
+    const lw = r.leftTop.length * P;
+    const rw = r.rightTop.length * P;
+    const lx0 = IOW + 20, lRight = lx0 + lw;
+    const gap = 36;
+    const rxIn = lRight + 20 + IOW + gap;
+    const rx0 = rxIn + IOW + 20, rRight = rx0 + rw;
+    const mid = (y1 + y2) / 2;
+
+    ioNodes.push({ kind: 'voxIn', name: 'Input Vocal', label: 'VOX IN', cx: IOW / 2, cy: y1 });
+    r.leftTop.forEach((s, i) => slots.push({ slot: s, cx: lx0 + (i + 0.5) * P, cy: y1, path: 'Vocal' }));
+    r.leftBot.forEach((s, i) => slots.push({ slot: s, cx: lx0 + (i + 0.5) * P, cy: y2, path: 'Vocal' }));
+    ioNodes.push({ kind: 'voxOut', name: 'Output Vocal', label: 'VOX OUT', cx: lRight + 20 + IOW / 2, cy: y2 });
+    lines.push({ d: `M ${IOW} ${y1} H ${lRight} Q ${lRight + 10} ${y1} ${lRight + 10} ${y1 + 10} V ${mid - 10} Q ${lRight + 10} ${mid} ${lRight} ${mid} H ${lx0} Q ${lx0 - 10} ${mid} ${lx0 - 10} ${mid + 10} V ${y2 - 10} Q ${lx0 - 10} ${y2} ${lx0} ${y2} H ${lRight + 20}` });
+
+    ioNodes.push({ kind: 'in', name: 'Input', label: 'IN', cx: rxIn + IOW / 2, cy: y1 });
+    r.rightTop.forEach((s, i) => slots.push({ slot: s, cx: rx0 + (i + 0.5) * P, cy: y1, path: 'Guitar' }));
+    r.rightBot.forEach((s, i) => slots.push({ slot: s, cx: rx0 + (i + 0.5) * P, cy: y2, path: 'Guitar' }));
+    ioNodes.push({ kind: 'out', name: 'Output', label: 'OUT', cx: rRight + 20 + IOW / 2, cy: y2 });
+    lines.push({ d: `M ${rxIn + IOW} ${y1} H ${rRight} Q ${rRight + 10} ${y1} ${rRight + 10} ${y1 + 10} V ${mid - 10} Q ${rRight + 10} ${mid} ${rRight} ${mid} H ${rx0} Q ${rx0 - 10} ${mid} ${rx0 - 10} ${mid + 10} V ${y2 - 10} Q ${rx0 - 10} ${y2} ${rx0} ${y2} H ${rRight + 20}` });
+
+    return { slots, lines, dots, ioNodes, width: rRight + 20 + IOW, height: y2 + S / 2 + 34 };
+  }
 
   if (!r.a.length) {
-    // Straight path: two rows of seven joined by a return line, like the unit shows it.
-    const y1 = TOP + S / 2, y2 = y1 + ROWGAP, x0 = IOW + 24;
+    // Straight path (Guitar or Vocal): two rows of seven joined by a return line.
+    const x0 = IOW + 24;
     const right = x0 + 7 * P;
-    ioNodes.push({ kind: 'in', cx: IOW / 2, cy: y1 });
+    const vox = r.ioKind === 'vox';
+    ioNodes.push({ kind: vox ? 'voxIn' : 'in', name: vox ? 'Input Vocal' : 'Input', label: vox ? 'VOX IN' : 'IN', cx: IOW / 2, cy: y1 });
     r.pre.forEach((s, i) => slots.push({ slot: s, cx: x0 + ((i % 7) + 0.5) * P, cy: i < 7 ? y1 : y2 }));
-    ioNodes.push({ kind: 'out', cx: right + 24 + IOW / 2, cy: y2 });
+    ioNodes.push({ kind: vox ? 'voxOut' : 'out', name: vox ? 'Output Vocal' : 'Output', label: vox ? 'VOX OUT' : 'OUT', cx: right + 24 + IOW / 2, cy: y2 });
     const mid = (y1 + y2) / 2;
     lines.push({ d: `M ${IOW} ${y1} H ${right} Q ${right + 12} ${y1} ${right + 12} ${y1 + 12} V ${mid - 12} Q ${right + 12} ${mid} ${right} ${mid} H ${x0} Q ${x0 - 12} ${mid} ${x0 - 12} ${mid + 12} V ${y2 - 12} Q ${x0 - 12} ${y2} ${x0} ${y2} H ${right + 24}` });
     return { slots, lines, dots, ioNodes, width: right + 24 + IOW, height: y2 + S / 2 + 34 };
   }
 
   // Split paths: serial slots and path A share the main line; path B runs on a lower line.
-  const yA = TOP + S / 2, yB = yA + ROWGAP;
+  const yA = y1, yB = y2;
   let x = IOW + 16;
-  ioNodes.push({ kind: 'in', cx: IOW / 2, cy: yA });
+  ioNodes.push({ kind: 'in', name: 'Input', label: 'IN', cx: IOW / 2, cy: yA });
   r.pre.forEach((s) => { slots.push({ slot: s, cx: x + P / 2, cy: yA }); x += P; });
   const splitX = x + 8; x = splitX + 8;
   const n = Math.max(r.a.length, r.b.length);
@@ -91,10 +141,10 @@ function layout(routing) {
   r.b.forEach((s, i) => slots.push({ slot: s, cx: x + (i + 0.5) * P, cy: yB, path: 'B' }));
   x += n * P;
   const mergeX = x + 8; x = mergeX + 30;
-  ioNodes.push({ kind: 'mix', cx: mergeX, cy: yA });
+  ioNodes.push({ kind: 'mix', name: 'Mix', label: 'MIX', cx: mergeX, cy: yA });
   r.post.forEach((s) => { slots.push({ slot: s, cx: x + P / 2, cy: yA }); x += P; });
   x += 16;
-  ioNodes.push({ kind: 'out', cx: x + IOW / 2, cy: yA });
+  ioNodes.push({ kind: 'out', name: 'Output', label: 'OUT', cx: x + IOW / 2, cy: yA });
   lines.push({ d: `M ${IOW} ${yA} H ${x}` });
   lines.push({ d: `M ${splitX} ${yA} V ${yB - 14} Q ${splitX} ${yB} ${splitX + 14} ${yB} H ${mergeX - 14} Q ${mergeX} ${yB} ${mergeX} ${yB - 14} V ${yA}`, pathB: true });
   dots.push({ cx: splitX, cy: yA, r: 5 });
@@ -137,12 +187,12 @@ export function renderChain(root, opts) {
   const els = [];
   const slotEls = new Map(); // slot number -> node, for drop highlighting
   for (const n of L.ioNodes) {
-    const name = { in: 'Input', out: 'Output', mix: 'Mix' }[n.kind];
+    const name = n.name ?? { in: 'Input', out: 'Output', mix: 'Mix' }[n.kind];
     const w = n.kind === 'mix' ? 30 : IOW, h = n.kind === 'mix' ? 30 : IOH;
     const b = document.createElement('button');
     b.className = `node io ${n.kind} ${opts.selected === name ? 'selected' : ''}`;
     b.style.cssText = `left:${px(n.cx - w / 2)};top:${py(n.cy - h / 2)};width:${px(w)};height:${py(h)}`;
-    b.textContent = { in: 'IN', out: 'OUT', mix: 'MIX' }[n.kind];
+    b.textContent = n.label ?? { in: 'IN', out: 'OUT', mix: 'MIX' }[n.kind];
     b.title = n.kind === 'mix' ? 'Merge: levels, pans and crossfade of paths A and B' : name;
     b.addEventListener('click', () => opts.onSelect(name));
     els.push(b);
@@ -247,15 +297,26 @@ export function routingIcon(routing, size = 1) {
   const NS = 'http://www.w3.org/2000/svg';
   const sq = 7 * size, g = 3 * size, rects = [];
   let w;
-  if (!r.a.length) {
-    for (let row = 0; row < 2; row++) for (let i = 0; i < 4; i++) rects.push([i * (sq + g), row * (sq + g)]);
+  if (r.dual === 'side') {
+    const lc = r.leftTop.length, rc = Math.min(4, r.rightTop.length);
+    for (let row = 0; row < 2; row++) for (let i = 0; i < lc; i++) rects.push([i * (sq + g), row * (sq + g), true]);
+    const gap = sq * 0.7;
+    const rx = lc * (sq + g) + gap;
+    for (let row = 0; row < 2; row++) for (let i = 0; i < rc; i++) rects.push([rx + i * (sq + g), row * (sq + g), false]);
+    w = rx + rc * (sq + g) - g;
+  } else if (r.dual === 'rows') {
+    for (let i = 0; i < 4; i++) rects.push([i * (sq + g), 0, false]);
+    for (let i = 0; i < 4; i++) rects.push([i * (sq + g), sq + g, r.ioB === 'vox']);
+    w = 4 * (sq + g) - g;
+  } else if (!r.a.length) {
+    for (let row = 0; row < 2; row++) for (let i = 0; i < 4; i++) rects.push([i * (sq + g), row * (sq + g), r.ioKind === 'vox']);
     w = 4 * (sq + g) - g;
   } else {
     const mid = (sq + g) / 2;
     let x = 0;
-    r.pre.forEach(() => { rects.push([x, mid]); x += sq + g; });
-    for (let i = 0; i < Math.max(r.a.length, r.b.length); i++) { rects.push([x, 0]); rects.push([x, sq + g]); x += sq + g; }
-    r.post.forEach(() => { rects.push([x, mid]); x += sq + g; });
+    r.pre.forEach(() => { rects.push([x, mid, false]); x += sq + g; });
+    for (let i = 0; i < Math.max(r.a.length, r.b.length); i++) { rects.push([x, 0, false]); rects.push([x, sq + g, false]); x += sq + g; }
+    r.post.forEach(() => { rects.push([x, mid, false]); x += sq + g; });
     w = x - g;
   }
   const h = 2 * (sq + g) - g;
@@ -263,9 +324,10 @@ export function routingIcon(routing, size = 1) {
   svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
   svg.setAttribute('width', w); svg.setAttribute('height', h);
   svg.classList.add('routing-icon');
-  for (const [x, y] of rects) {
+  for (const [x, y, vox] of rects) {
     const e = document.createElementNS(NS, 'rect');
     e.setAttribute('x', x); e.setAttribute('y', y); e.setAttribute('width', sq); e.setAttribute('height', sq); e.setAttribute('rx', 1.5 * size);
+    if (vox) e.classList.add('vox');
     svg.append(e);
   }
   return svg;

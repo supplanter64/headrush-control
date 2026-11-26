@@ -27,7 +27,7 @@ const COLOURS = {
 };
 
 export function createAssignController({ container, presetCache, toast, onClose }) {
-  const st = { open: false, tab: 'fs', pedal: 1, data: null, sceneTab: [1, 1, 1, 1, 1, 1] };
+  const st = { open: false, tab: 'fs', bank: 'all', pedal: 1, data: null, sceneTab: Array(12).fill(1) };
   let reloadTimer = null;
 
   async function load() {
@@ -72,13 +72,24 @@ export function createAssignController({ container, presetCache, toast, onClose 
 
   function render() {
     if (!st.open || !st.data) return;
+    const count = st.data.switches.length;
+    const model = st.data.capabilities?.modelName;
+    const subText = [model, `${count} footswitches${st.data.banks === 2 ? ' (Bank A 1–5 · Bank B 6–10)' : ''}`, 'expression pedals']
+      .filter(Boolean).join(' · ');
+
     const head = el('div', { class: 'assign-head' },
       el('div', {},
         el('h2', {}, 'Hardware Assignments'),
-        el('div', { class: 'sub' }, 'Footswitches, scenes, and expression pedals for the loaded rig')),
+        el('div', { class: 'sub' }, subText)),
       el('div', { class: 'seg' },
-        el('button', { class: st.tab === 'fs' ? 'active' : '', onclick: () => { st.tab = 'fs'; render(); } }, 'Footswitches (1–6)'),
+        el('button', { class: st.tab === 'fs' ? 'active' : '', onclick: () => { st.tab = 'fs'; render(); } }, `Footswitches (1–${count})`),
         el('button', { class: st.tab === 'pedal' ? 'active' : '', onclick: () => { st.tab = 'pedal'; render(); } }, 'Expression Pedals')),
+      st.tab === 'fs' && st.data.banks === 2
+        ? el('div', { class: 'seg' },
+            el('button', { class: st.bank === 'all' ? 'active' : '', onclick: () => { st.bank = 'all'; render(); } }, 'All (10)'),
+            el('button', { class: st.bank === 'A' ? 'active' : '', onclick: () => { st.bank = 'A'; render(); } }, 'Bank A (1–5)'),
+            el('button', { class: st.bank === 'B' ? 'active' : '', onclick: () => { st.bank = 'B'; render(); } }, 'Bank B (6–10)'))
+        : null,
       el('div', { class: 'spacer' }),
       el('button', { class: 'ghost', onclick: () => { close(); onClose?.(); } }, 'Close'));
 
@@ -87,8 +98,8 @@ export function createAssignController({ container, presetCache, toast, onClose 
   }
 
   function renderSwitches() {
-    const { palette, switches } = st.data;
-    return el('div', { class: 'fs-grid' }, ...switches.map((sw) => {
+    const { palette, switches, banks } = st.data;
+    const renderCard = (sw) => {
       const idx = sw.n - 1;
       const lit = sw.modeName === 'scene' ? sw.active : sw.on;
       const modeSel = el('select', { onchange: () => saveFs(sw.n, { [`ModeNew${sw.n}`]: +modeSel.value }) },
@@ -104,8 +115,9 @@ export function createAssignController({ container, presetCache, toast, onClose 
       });
 
       const canTrigger = sw.modeName === 'scene' || (sw.modeName === 'toggle' && sw.module && sw.module !== 'Unassigned');
+      const bankTag = banks === 2 ? ` · ${sw.n <= 5 ? 'A' : 'B'}${sw.n <= 5 ? sw.n : sw.n - 5}` : '';
       const cardHead = el('div', { class: 'fs-card-head' },
-        el('span', { class: 'fs-id' }, `FS ${sw.n}`),
+        el('span', { class: 'fs-id' }, `FS ${sw.n}${bankTag}`),
         el('span', { class: `pill ${lit ? 'ok' : ''}` }, sw.modeName === 'scene' ? (sw.active ? `Active · S${sw.state + 1}` : 'Scene') : (sw.on ? 'On' : 'Off')),
         el('span', { class: 'spacer' }),
         canTrigger ? el('button', { class: 'chip', onclick: () => triggerFs(sw.n) }, sw.modeName === 'scene' ? 'Recall' : 'Toggle') : null);
@@ -179,7 +191,27 @@ export function createAssignController({ container, presetCache, toast, onClose 
 
       return el('div', { class: `fs-card ${lit ? 'lit' : ''}`, style: `--c: ${COLOURS[activeCol] ?? COLOURS.Green}` },
         cardHead, commonRow, detail);
-    }));
+    };
+
+    if (banks === 2) {
+      const bankA = switches.slice(0, 5);
+      const bankB = switches.slice(5, 10);
+      const sections = [];
+      if (st.bank === 'all' || st.bank === 'A') {
+        sections.push(el('div', { class: 'bank-section' },
+          el('div', { class: 'label bank-title' }, 'Bank A · Footswitches 1–5'),
+          el('div', { class: 'fs-grid fs-grid-5' }, ...bankA.map(renderCard))));
+      }
+      if (st.bank === 'all' || st.bank === 'B') {
+        sections.push(el('div', { class: 'bank-section' },
+          el('div', { class: 'label bank-title' }, 'Bank B · Footswitches 6–10'),
+          el('div', { class: 'fs-grid fs-grid-5' }, ...bankB.map(renderCard))));
+      }
+      return el('div', { class: 'bank-stack' }, ...sections);
+    }
+
+    const colsCls = switches.length === 8 ? 'fs-grid-4' : '';
+    return el('div', { class: `fs-grid ${colsCls}` }, ...switches.map(renderCard));
   }
 
   function buildSlotPresetSelect(effectName, currentPreset, onPick) {

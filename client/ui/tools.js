@@ -406,9 +406,12 @@ const eqReal = (p, norm) => {
   if (p.algo === 5) return p.min + (p.max - p.min) * norm * norm;
   return p.min + (p.max - p.min) * norm;
 };
-const fmtEq = (format, v) => format
-  .replace(/%([ +]?)\.(\d)f/, (_, flag, d) => (v >= 0 && flag ? (flag === '+' ? '+' : '') : '') + v.toFixed(+d))
-  .replace('%%', '%');
+const fmtEq = (format, v) => {
+  const n = Math.abs(v) < 0.0005 ? 0 : v;
+  return format
+    .replace(/%([ +]?)\.(\d)f/, (_, flag, d) => (n >= 0 && flag ? (flag === '+' ? '+' : '') : '') + n.toFixed(+d))
+    .replace('%%', '%');
+};
 
 function eqCurveSvg(curve, on) {
   const W = 320, H = 96;
@@ -531,6 +534,103 @@ export function initGlobalEqPanel({ button, toast }) {
         }
         return;
       }
+      clearTimeout(reloadTimer);
+      reloadTimer = setTimeout(load, 180);
+    },
+  };
+}
+
+// ---- 3d. Mic / Vocal Dry Out Panel (shown automatically when unit hasVocals) ------------
+export function initMicPanel({ button, toast }) {
+  const wrap = button.parentElement;
+  const pop = el('div', { class: 'popover mic-pop', hidden: '' });
+  wrap.append(pop);
+
+  let data = null;
+  let target = 'mic'; // 'mic' | 'dryOut'
+  let reloadTimer = null;
+
+  const updateBtn = () => {
+    const avail = !!data?.available;
+    wrap.hidden = !avail;
+    if (!avail) { pop.hidden = true; return; }
+    const anyOn = !!(data.mic?.on || data.dryOut?.on);
+    button.classList.toggle('playing', anyOn);
+    button.title = anyOn
+      ? `Mic channel active (${[data.mic.on && 'Mic In', data.dryOut.on && 'Dry Out'].filter(Boolean).join(' + ')})`
+      : 'Mic Input & Vocal Dry Out';
+  };
+
+  async function load() {
+    try {
+      const r = await fetch('/api/mic');
+      if (!r.ok) return;
+      data = await r.json();
+      updateBtn();
+      if (!pop.hidden) render();
+    } catch {}
+  }
+
+  async function send(body) {
+    try {
+      data = await post('/api/mic', { target, ...body });
+      updateBtn();
+      if (!pop.hidden) render();
+    } catch (e) { toast?.(e.message); }
+  }
+
+  function render() {
+    const ch = data?.[target];
+    if (!data?.available || !ch) {
+      pop.replaceChildren(el('div', { class: 'pop-empty' }, 'Mic controls unavailable on this unit.'));
+      return;
+    }
+
+    const dynParams = ch.params.filter((p) => !p.key.startsWith('EQ'));
+    const eqParams = ch.params.filter((p) => p.key.startsWith('EQ'));
+
+    const slider = (p) => {
+      const out = el('span', { class: 'sl-val' }, fmtEq(p.format, eqReal(p, p.value)));
+      const inp = el('input', { type: 'range', min: '0', max: '1', step: '0.002', value: String(p.value) });
+      inp.addEventListener('input', () => { out.textContent = fmtEq(p.format, eqReal(p, +inp.value)); });
+      inp.addEventListener('change', () => send({ props: { [p.key]: +inp.value } }));
+      inp.addEventListener('dblclick', () => { if (typeof p.def === 'number') send({ props: { [p.key]: p.def } }); });
+      return el('label', { class: 'sl-row mic-sl' }, el('span', { class: 'label' }, p.label), inp, out);
+    };
+
+    let presetRow = null;
+    if (target === 'dryOut' && ch.presets?.length) {
+      const sel = el('select', { class: 'preset-select', onchange: () => sel.value && send({ preset: sel.value }) },
+        el('option', { value: '' }, ch.preset ? `Preset: ${ch.preset}` : 'Load Dry Out preset…'),
+        ...ch.presets.map((p) => { const o = el('option', { value: p }, p); if (p === ch.preset) o.selected = true; return o; }));
+      presetRow = el('div', { class: 'mic-preset' }, el('span', { class: 'label' }, 'Preset'), sel);
+    }
+
+    pop.replaceChildren(...[
+      el('div', { class: 'pop-head' },
+        el('div', { class: 'seg' },
+          el('button', { class: target === 'mic' ? 'active' : '', onclick: () => { target = 'mic'; render(); } }, `Mic Input${data.mic.on ? ' ●' : ''}`),
+          el('button', { class: target === 'dryOut' ? 'active' : '', onclick: () => { target = 'dryOut'; render(); } }, `Dry Out${data.dryOut.on ? ' ●' : ''}`)),
+        el('button', { class: `chip ${ch.on ? 'active' : ''}`, onclick: () => send({ props: { On: !ch.on } }) }, ch.on ? 'Active' : 'Off')),
+      presetRow,
+      el('div', { class: 'mic-group' }, ...dynParams.map(slider)),
+      el('div', { class: 'pop-section' },
+        el('div', { class: 'pop-head' },
+          el('span', { class: 'label' }, 'Channel EQ'),
+          el('button', { class: `chip ${ch.eqOn ? 'active' : ''}`, onclick: () => send({ props: { EQOn: !ch.eqOn } }) }, ch.eqOn ? 'EQ On' : 'EQ Off')),
+        el('div', { class: 'mic-group' }, ...eqParams.map(slider))),
+    ].filter(Boolean));
+  }
+
+  registerPopover(pop, button, load);
+  load();
+
+  return {
+    reload: load,
+    onChange(path, prop, value) {
+      const key = path === '/Evil/Engine/Mic' ? 'mic' : path === '/Evil/Engine/MicDryOut' ? 'dryOut' : null;
+      if (!key || !data?.available) return;
+      if (prop === 'On' && data[key]) { data[key].on = !!value; updateBtn(); }
       clearTimeout(reloadTimer);
       reloadTimer = setTimeout(load, 180);
     },

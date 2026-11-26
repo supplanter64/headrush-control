@@ -14,6 +14,7 @@
     <a href="/" class="tab">Edit</a>
     <span class="setlist" id="setlistName">—</span>
     <span class="spacer"></span>
+    <div class="pop-wrap" hidden><button class="tuner-btn" id="micBtn">Mic</button></div>
     <div class="pop-wrap"><button class="tuner-btn" id="eqBtn">EQ</button></div>
     <div class="pop-wrap"><button class="tuner-btn" id="drumsBtn">Drums</button></div>
     <div class="pop-wrap"><button class="tempo-sm tempo-btn" id="tempoBtn" title="Tap or set tempo"><span id="tempo">—</span></button></div>
@@ -31,7 +32,10 @@
     <button class="big-step" id="nextRig" aria-label="Next rig">›</button>
   </section>
 
-  <section class="switches" id="switches" aria-label="Footswitches"></section>
+  <section class="fs-wrap">
+    <div class="bankbar" id="bankBar" hidden></div>
+    <section class="switches" id="switches" aria-label="Footswitches"></section>
+  </section>
 
   <div class="tuner" id="tuner" hidden>
     <div class="tuner-note" id="tunerNote">—</div>
