@@ -125,3 +125,9 @@ npm test
 - **Validated Writes**: The unit's raw HTTP API accepts arbitrary types without rejecting invalid payloads. The bridge validates every write against the unit's `/api/v1/object-meta` schema and restricts browser writes to explicit allowlisted endpoints.
 - **Unsaved Edit Protection**: API parameter edits do not always flip the unit's internal `dirty` flag, so the bridge tracks its own `edited` state and prompts to Save or Discard before switching rigs.
 - **macOS Local Network Note**: On macOS Sequoia/Tahoe, ensure your terminal or app has **System Settings → Privacy & Security → Local Network** permission (and disable VPN LAN isolation if active) so Node can reach `192.168.x.x` / `.local` addresses.
+
+## Contributors
+
+- **James Cornett** ([@jtcornett](https://github.com/jtcornett)) — Hardware testing, architecture direction, and project owner
+- **Google Gemini** ([@gemini-code-assist](https://github.com/gemini-code-assist)) — API reverse-engineering, bridge server, web UI, documentation, and test suite (built with Antigravity)
+
