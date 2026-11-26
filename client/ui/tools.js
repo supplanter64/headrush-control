@@ -543,11 +543,160 @@ export function initDrumsPanel({ button, toast }) {
 
   let d = null;
   let reloadTimer = null;
+  let pendingSync = false;
+  let activeSlider = null; // 'Vol' | 'Intensity' | null
+  let ui = null; // persistent DOM refs so beat/bar ticks & SSE never collapse dropdowns or reset sliders
+
+  const isSelectOpen = () => {
+    const ae = document.activeElement;
+    return !!(ae && pop.contains(ae) && ae.tagName === 'SELECT');
+  };
+
+  pop.addEventListener('focusout', () => {
+    setTimeout(() => {
+      if (pendingSync && !pop.hidden && !activeSlider && !isSelectOpen()) {
+        pendingSync = false;
+        syncDom();
+      }
+    }, 0);
+  });
 
   const updateBtn = () => {
     button.classList.toggle('playing', !!d?.playing);
     button.classList.toggle('muted', !!d?.playing && !!d?.muted);
   };
+
+  const formatBeat = () => (d?.playing && d.bar >= 0
+    ? `Bar ${d.bar + 1}${d.barCount ? `/${d.barCount}` : ''} · Beat ${d.beat + 1}${d.beatCount ? `/${d.beatCount}` : ''}`
+    : (d?.playing ? 'Playing' : 'Stopped'));
+
+  function patchBeatOnly() {
+    if (!ui || !d) return;
+    ui.beatPill.className = `pill ${d.playing ? 'ok' : ''}`;
+    ui.beatPill.textContent = formatBeat();
+    ui.playBtn.className = d.playing ? 'primary' : '';
+    ui.playBtn.textContent = d.playing ? 'Stop' : 'Play';
+    ui.muteBtn.className = d.muted ? 'active' : '';
+    ui.muteBtn.textContent = d.muted ? 'Unmute' : 'Mute';
+    ui.fillBtn.className = d.fillEngaged ? 'active' : '';
+  }
+
+  function syncOptions(sel, items, getVal, getLabel, selectedVal) {
+    if (document.activeElement === sel) { pendingSync = true; return; }
+    const sig = items.map((x, i) => `${getVal(x, i)}\0${getLabel(x, i)}`).join('\n');
+    if (sel.dataset.sig !== sig) {
+      sel.dataset.sig = sig;
+      sel.replaceChildren(...items.map((x, i) => el('option', { value: String(getVal(x, i)) }, getLabel(x, i))));
+    }
+    const nextVal = String(selectedVal ?? '');
+    if (sel.value !== nextVal) sel.value = nextVal;
+  }
+
+  function buildDom() {
+    const beatPill = el('span', { class: 'pill' }, 'Stopped');
+    const playBtn = el('button', { onclick: () => send({ action: 'togglePlay' }) }, 'Play');
+    const muteBtn = el('button', { onclick: () => send({ action: 'toggleMute' }) }, 'Mute');
+    const fillBtn = el('button', { onclick: () => send({ action: 'playFill' }) }, 'Fill');
+    const bridgeBtn = el('button', { onclick: () => send({ action: 'playBridge' }) }, 'Bridge');
+    const outroBtn = el('button', { onclick: () => send({ action: 'playOutro' }) }, 'Outro');
+    const accentBtn = el('button', { onclick: () => send({ action: 'playAccent' }) }, 'Accent');
+
+    const styleSel = el('select', {
+      onchange: () => {
+        const val = +styleSel.value;
+        if (d) d.style = val;
+        styleSel.blur();
+        send({ props: { StyleList: val } });
+      },
+    });
+    const variSel = el('select', {
+      onchange: () => {
+        const val = variSel.value;
+        if (d) d.variation = val;
+        variSel.blur();
+        send({ props: { StyleVari: val } });
+      },
+    });
+    const kitSel = el('select', {
+      onchange: () => {
+        const val = kitSel.value;
+        if (d) d.kit = val;
+        kitSel.blur();
+        send({ props: { Kit: val } });
+      },
+    });
+
+    const mkSlider = (label, key, fmtVal) => {
+      const out = el('span', { class: 'sl-val' }, '');
+      const inp = el('input', { type: 'range', min: '0', max: '1', step: '0.01' });
+      const endDrag = () => {
+        if (activeSlider === key) activeSlider = null;
+        if (pendingSync && !pop.hidden && !isSelectOpen()) { pendingSync = false; syncDom(); }
+      };
+      inp.addEventListener('pointerdown', () => { activeSlider = key; });
+      inp.addEventListener('pointerup', endDrag);
+      inp.addEventListener('pointercancel', endDrag);
+      inp.addEventListener('blur', endDrag);
+      inp.addEventListener('input', () => {
+        activeSlider = key;
+        out.textContent = fmtVal(+inp.value);
+      });
+      inp.addEventListener('change', () => {
+        const val = +inp.value;
+        if (d) d[key === 'Vol' ? 'vol' : 'intensity'] = val;
+        activeSlider = null;
+        send({ props: { [key]: val } });
+      });
+      return { row: el('label', { class: 'sl-row' }, el('span', { class: 'label' }, label), inp, out), inp, out, fmtVal };
+    };
+
+    const vol = mkSlider('Volume', 'Vol', (v) => `${Math.round(v * 100)}%`);
+    const intensity = mkSlider('Intensity', 'Intensity', (v) => `${Math.round(v * 200 - 100)}%`);
+
+    const autoTempoBtn = el('button', { class: 'chip', onclick: () => send({ props: { AutoTempo: !d?.autoTempo } }) }, 'Auto tempo');
+    const countInBtn = el('button', { class: 'chip', onclick: () => send({ props: { CountIn: !d?.countIn } }) }, 'Count-in');
+    const autoFillBtn = el('button', { class: 'chip', onclick: () => send({ props: { AutoFill: !d?.autoFill } }) }, 'Auto fill');
+
+    pop.replaceChildren(
+      el('div', { class: 'pop-head' }, el('span', { class: 'label' }, 'Drum Machine'), beatPill),
+      el('div', { class: 'drum-transport' }, playBtn, muteBtn, fillBtn, bridgeBtn, outroBtn, accentBtn),
+      el('div', { class: 'drum-selects' },
+        el('label', {}, el('span', { class: 'label' }, 'Style'), styleSel),
+        el('label', {}, el('span', { class: 'label' }, 'Pattern'), variSel),
+        el('label', {}, el('span', { class: 'label' }, 'Kit'), kitSel)),
+      vol.row,
+      intensity.row,
+      el('div', { class: 'chip-row' }, autoTempoBtn, countInBtn, autoFillBtn));
+
+    ui = { beatPill, playBtn, muteBtn, fillBtn, styleSel, variSel, kitSel, vol, intensity, autoTempoBtn, countInBtn, autoFillBtn };
+  }
+
+  function syncDom() {
+    if (!d) {
+      ui = null;
+      pop.replaceChildren(el('div', { class: 'pop-empty' }, 'Drum machine unavailable (unit offline).'));
+      return;
+    }
+    if (!ui) buildDom();
+    patchBeatOnly();
+    syncOptions(ui.styleSel, d.styles ?? [], (_, i) => i, (s) => s, d.style);
+    syncOptions(ui.variSel, d.variations ?? [], (v) => v, (v) => v, d.variation);
+    syncOptions(ui.kitSel, d.kits ?? [], (k) => k, (k) => k, d.kit);
+
+    if (activeSlider !== 'Vol') {
+      const v = d.vol ?? 0.7;
+      ui.vol.inp.value = String(v);
+      ui.vol.out.textContent = ui.vol.fmtVal(v);
+    }
+    if (activeSlider !== 'Intensity') {
+      const v = d.intensity ?? 0.5;
+      ui.intensity.inp.value = String(v);
+      ui.intensity.out.textContent = ui.intensity.fmtVal(v);
+    }
+    ui.autoTempoBtn.classList.toggle('active', !!d.autoTempo);
+    ui.countInBtn.classList.toggle('active', !!d.countIn);
+    ui.autoFillBtn.classList.toggle('active', !!d.autoFill);
+  }
 
   async function load() {
     try {
@@ -555,7 +704,7 @@ export function initDrumsPanel({ button, toast }) {
       if (!r.ok) return;
       d = await r.json();
       updateBtn();
-      if (!pop.hidden) render();
+      if (!pop.hidden) syncDom();
     } catch {}
   }
 
@@ -563,85 +712,34 @@ export function initDrumsPanel({ button, toast }) {
     try {
       d = await post('/api/drums', body);
       updateBtn();
-      if (!pop.hidden) render();
+      if (!pop.hidden) syncDom();
     } catch (e) { toast?.(e.message); }
   }
 
-  function render() {
-    if (!d) {
-      pop.replaceChildren(el('div', { class: 'pop-empty' }, 'Drum machine unavailable (unit offline).'));
-      return;
-    }
-    const beatText = d.playing && d.bar >= 0
-      ? `Bar ${d.bar + 1}${d.barCount ? `/${d.barCount}` : ''} · Beat ${d.beat + 1}${d.beatCount ? `/${d.beatCount}` : ''}`
-      : (d.playing ? 'Playing' : 'Stopped');
-
-    const styleSel = el('select', { onchange: () => send({ props: { StyleList: +styleSel.value } }) },
-      ...d.styles.map((s, i) => el('option', { value: String(i) }, s)));
-    styleSel.value = String(d.style);
-
-    const variSel = el('select', { onchange: () => send({ props: { StyleVari: variSel.value } }) },
-      ...d.variations.map((v) => el('option', { value: v }, v)));
-    variSel.value = d.variation;
-
-    const kitSel = el('select', { onchange: () => send({ props: { Kit: kitSel.value } }) },
-      ...d.kits.map((k) => el('option', { value: k }, k)));
-    kitSel.value = d.kit;
-
-    const slider = (label, key, val, fmtVal) => {
-      const out = el('span', { class: 'sl-val' }, fmtVal(val));
-      const inp = el('input', { type: 'range', min: '0', max: '1', step: '0.01', value: String(val) });
-      inp.addEventListener('input', () => { out.textContent = fmtVal(+inp.value); });
-      inp.addEventListener('change', () => send({ props: { [key]: +inp.value } }));
-      return el('label', { class: 'sl-row' }, el('span', { class: 'label' }, label), inp, out);
-    };
-
-    const flag = (label, key, val) => el('button', {
-      class: `chip ${val ? 'active' : ''}`,
-      onclick: () => send({ props: { [key]: !val } }),
-    }, label);
-
-    pop.replaceChildren(
-      el('div', { class: 'pop-head' },
-        el('span', { class: 'label' }, 'Drum Machine'),
-        el('span', { class: `pill ${d.playing ? 'ok' : ''}` }, beatText)),
-      el('div', { class: 'drum-transport' },
-        el('button', { class: d.playing ? 'primary' : '', onclick: () => send({ action: 'togglePlay' }) }, d.playing ? 'Stop' : 'Play'),
-        el('button', { class: d.muted ? 'active' : '', onclick: () => send({ action: 'toggleMute' }) }, d.muted ? 'Unmute' : 'Mute'),
-        el('button', { class: d.fillEngaged ? 'active' : '', onclick: () => send({ action: 'playFill' }) }, 'Fill'),
-        el('button', { onclick: () => send({ action: 'playBridge' }) }, 'Bridge'),
-        el('button', { onclick: () => send({ action: 'playOutro' }) }, 'Outro'),
-        el('button', { onclick: () => send({ action: 'playAccent' }) }, 'Accent')),
-      el('div', { class: 'drum-selects' },
-        el('label', {}, el('span', { class: 'label' }, 'Style'), styleSel),
-        el('label', {}, el('span', { class: 'label' }, 'Pattern'), variSel),
-        el('label', {}, el('span', { class: 'label' }, 'Kit'), kitSel)),
-      slider('Volume', 'Vol', d.vol ?? 0.7, (v) => `${Math.round(v * 100)}%`),
-      slider('Intensity', 'Intensity', d.intensity ?? 0.5, (v) => `${Math.round(v * 200 - 100)}%`),
-      el('div', { class: 'chip-row' },
-        flag('Auto tempo', 'AutoTempo', d.autoTempo),
-        flag('Count-in', 'CountIn', d.countIn),
-        flag('Auto fill', 'AutoFill', d.autoFill)));
-  }
-
-  registerPopover(pop, button, load);
+  registerPopover(pop, button, () => { syncDom(); load(); });
   load();
 
   return {
     reload: load,
     onChange(prop, value) {
       if (!d) { clearTimeout(reloadTimer); reloadTimer = setTimeout(load, 200); return; }
-      const direct = { isPlaying: 'playing', isMuted: 'muted', isFillEngaged: 'fillEngaged',
-        currentBar: 'bar', currentBeat: 'beat', barCount: 'barCount', beatCount: 'beatCount',
-        Vol: 'vol', Intensity: 'intensity', AutoTempo: 'autoTempo', CountIn: 'countIn', AutoFill: 'autoFill' };
-      if (prop in direct) {
-        d[direct[prop]] = prop.startsWith('is') || ['AutoTempo', 'CountIn', 'AutoFill'].includes(prop) ? !!value : value;
+      const beatProps = { isPlaying: 'playing', isMuted: 'muted', isFillEngaged: 'fillEngaged',
+        currentBar: 'bar', currentBeat: 'beat', barCount: 'barCount', beatCount: 'beatCount' };
+      if (prop in beatProps) {
+        d[beatProps[prop]] = prop.startsWith('is') ? !!value : value;
         updateBtn();
-        if (!pop.hidden) render();
-      } else {
-        clearTimeout(reloadTimer);
-        reloadTimer = setTimeout(load, 180);
+        if (!pop.hidden) patchBeatOnly();
+        return;
       }
+      const direct = { Vol: 'vol', Intensity: 'intensity', AutoTempo: 'autoTempo', CountIn: 'countIn', AutoFill: 'autoFill' };
+      if (prop in direct) {
+        d[direct[prop]] = ['AutoTempo', 'CountIn', 'AutoFill'].includes(prop) ? !!value : value;
+        if (!pop.hidden) syncDom();
+        return;
+      }
+      // StyleList, StyleVari, StyleVariList, Kit, LoadedPreset -> debounced reload (deferred if user is in a select)
+      clearTimeout(reloadTimer);
+      reloadTimer = setTimeout(load, 220);
     },
   };
 }
@@ -682,6 +780,16 @@ export function initGlobalEqPanel({ button, toast }) {
   let data = null;
   let target = 'main'; // 'main' | 'amp'
   let reloadTimer = null;
+  let interacting = false;
+  let pendingRender = false;
+  pop.addEventListener('pointerdown', (e) => { if (e.target.closest('input, select')) interacting = true; });
+  const endEqInteract = () => {
+    if (!interacting) return;
+    interacting = false;
+    if (pendingRender && !pop.hidden) { pendingRender = false; render(); }
+  };
+  window.addEventListener('pointerup', endEqInteract);
+  window.addEventListener('pointercancel', endEqInteract);
 
   const updateBtn = () => {
     const anyOn = !!(data?.main?.on || data?.amp?.on);
@@ -697,7 +805,10 @@ export function initGlobalEqPanel({ button, toast }) {
       if (!r.ok) return;
       data = await r.json();
       updateBtn();
-      if (!pop.hidden) render();
+      if (!pop.hidden) {
+        if (interacting) pendingRender = true;
+        else render();
+      }
     } catch {}
   }
 
@@ -795,6 +906,23 @@ export function initMicPanel({ button, toast }) {
   let data = null;
   let target = 'mic'; // 'mic' | 'dryOut'
   let reloadTimer = null;
+  let interacting = false;
+  let pendingRender = false;
+  const isMicEditing = () => {
+    const ae = document.activeElement;
+    return interacting || !!(ae && pop.contains(ae) && ae.tagName === 'SELECT');
+  };
+  pop.addEventListener('pointerdown', (e) => { if (e.target.closest('input, select')) interacting = true; });
+  const endMicInteract = () => {
+    if (!interacting) return;
+    interacting = false;
+    if (pendingRender && !pop.hidden && !isMicEditing()) { pendingRender = false; render(); }
+  };
+  window.addEventListener('pointerup', endMicInteract);
+  window.addEventListener('pointercancel', endMicInteract);
+  pop.addEventListener('focusout', () => {
+    setTimeout(() => { if (pendingRender && !pop.hidden && !isMicEditing()) { pendingRender = false; render(); } }, 0);
+  });
 
   const updateBtn = () => {
     const avail = !!data?.available;
@@ -813,7 +941,10 @@ export function initMicPanel({ button, toast }) {
       if (!r.ok) return;
       data = await r.json();
       updateBtn();
-      if (!pop.hidden) render();
+      if (!pop.hidden) {
+        if (isMicEditing()) pendingRender = true;
+        else render();
+      }
     } catch {}
   }
 
