@@ -728,6 +728,19 @@ async function updateFootswitchAssign(n, props = {}, createState2 = false) {
   return footswitchAssignView(n, f);
 }
 
+async function moveFootswitchAssign(from, to) {
+  const count = await footswitchCount();
+  if (!Number.isInteger(from) || from < 1 || from > count || !Number.isInteger(to) || to < 1 || to > count) {
+    throw Object.assign(new Error(`footswitch must be 1–${count}`), { status: 400 });
+  }
+  if (from === to) return assignView();
+  const ok = await hr.call(FS, 'moveAssignment', [from - 1, to - 1]);
+  if (ok === false) throw new Error(`the unit refused to swap FS ${from} and FS ${to}`);
+  await new Promise((r) => setTimeout(r, 150));
+  setEdited(true);
+  return assignView();
+}
+
 async function updatePedalAssign(num, props = {}) {
   const p = PEDAL_PATHS[num];
   if (!p) throw Object.assign(new Error('pedal must be 1 or 2'), { status: 400 });
@@ -1118,6 +1131,10 @@ http.createServer(async (req, res) => {
     if (url.pathname === '/api/assign/footswitch' && req.method === 'POST') {
       const { n, props, createState2 } = await readBody(req);
       return json(res, 200, await updateFootswitchAssign(Number(n), props, !!createState2));
+    }
+    if (url.pathname === '/api/assign/footswitch/move' && req.method === 'POST') {
+      const { from, to } = await readBody(req);
+      return json(res, 200, await moveFootswitchAssign(Number(from), Number(to)));
     }
     if (url.pathname === '/api/assign/pedal' && req.method === 'POST') {
       const { pedal, props } = await readBody(req);

@@ -70,6 +70,72 @@ export function createAssignController({ container, presetCache, toast, onClose 
     catch (e) { toast(e.message); }
   }
 
+  async function swapFs(from, to) {
+    if (from === to) return;
+    // Keep selected scene state tab paired with the moved switch.
+    const tmpTab = st.sceneTab[from - 1];
+    st.sceneTab[from - 1] = st.sceneTab[to - 1];
+    st.sceneTab[to - 1] = tmpTab;
+    try {
+      st.data = await post('/api/assign/footswitch/move', { from, to });
+      if (st.open) render();
+      toast(`Swapped FS ${from} and FS ${to}`, true);
+    } catch (e) {
+      toast(e.message);
+      load().catch(() => {});
+    }
+  }
+
+  function startCardDrag(e, sw, card) {
+    if (e.button !== 0 || e.target.closest('button, select, input')) return;
+    const x0 = e.clientX, y0 = e.clientY;
+    let ghost = null, targetN = null, targetEl = null;
+
+    const findTarget = (cx, cy) => {
+      const hit = document.elementFromPoint(cx, cy)?.closest?.('.fs-card[data-fs]');
+      if (!hit || hit === card) return null;
+      return hit;
+    };
+    const setTarget = (elHit) => {
+      if (elHit === targetEl) return;
+      targetEl?.classList.remove('drop-target');
+      targetEl = elHit;
+      targetN = elHit ? Number(elHit.dataset.fs) : null;
+      targetEl?.classList.add('drop-target');
+    };
+
+    const move = (ev) => {
+      if (!ghost) {
+        if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return;
+        ghost = el('div', { class: 'fs-drag-ghost', style: `--c: ${card.style.getPropertyValue('--c')}` },
+          el('span', { class: 'fs-id' }, `FS ${sw.n}`),
+          el('span', {}, sw.text || sw.module || 'Unassigned'));
+        document.body.append(ghost);
+        card.classList.add('dragging');
+        container.classList.add('is-dragging');
+      }
+      ghost.style.transform = `translate(${ev.clientX - ghost.offsetWidth / 2}px, ${ev.clientY - ghost.offsetHeight / 2}px)`;
+      setTarget(findTarget(ev.clientX, ev.clientY));
+    };
+
+    const end = (ev) => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      if (!ghost) return;
+      ghost.remove();
+      card.classList.remove('dragging');
+      container.classList.remove('is-dragging');
+      const to = ev.type === 'pointerup' ? targetN : null;
+      setTarget(null);
+      if (to != null && to !== sw.n) swapFs(sw.n, to);
+    };
+
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+  }
+
   function render() {
     if (!st.open || !st.data) return;
     const count = st.data.switches.length;
@@ -116,7 +182,8 @@ export function createAssignController({ container, presetCache, toast, onClose 
 
       const canTrigger = sw.modeName === 'scene' || (sw.modeName === 'toggle' && sw.module && sw.module !== 'Unassigned');
       const bankTag = banks === 2 ? ` · ${sw.n <= 5 ? 'A' : 'B'}${sw.n <= 5 ? sw.n : sw.n - 5}` : '';
-      const cardHead = el('div', { class: 'fs-card-head' },
+      const cardHead = el('div', { class: 'fs-card-head', title: 'Drag header to swap with another footswitch' },
+        el('span', { class: 'fs-grip', 'aria-hidden': 'true' }, '⋮⋮'),
         el('span', { class: 'fs-id' }, `FS ${sw.n}${bankTag}`),
         el('span', { class: `pill ${lit ? 'ok' : ''}` }, sw.modeName === 'scene' ? (sw.active ? `Active · S${sw.state + 1}` : 'Scene') : (sw.on ? 'On' : 'Off')),
         el('span', { class: 'spacer' }),
@@ -189,8 +256,13 @@ export function createAssignController({ container, presetCache, toast, onClose 
         ? (palette[(st.sceneTab[idx] === 2 ? sw.scene2.colour : sw.scene1.colour)] ?? sw.colourName)
         : sw.colourName;
 
-      return el('div', { class: `fs-card ${lit ? 'lit' : ''}`, style: `--c: ${COLOURS[activeCol] ?? COLOURS.Green}` },
-        cardHead, commonRow, detail);
+      const card = el('div', {
+        class: `fs-card ${lit ? 'lit' : ''}`,
+        style: `--c: ${COLOURS[activeCol] ?? COLOURS.Green}`,
+        'data-fs': String(sw.n),
+      }, cardHead, commonRow, detail);
+      cardHead.addEventListener('pointerdown', (e) => startCardDrag(e, sw, card));
+      return card;
     };
 
     if (banks === 2) {
