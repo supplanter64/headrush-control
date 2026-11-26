@@ -80,11 +80,46 @@ const PRODUCT_NAMES = {
   HV01: 'HeadRush Core',
   HG11: 'HeadRush Prime',
 };
+const PRODUCT_SHORT_NAMES = {
+  HG12: 'Flex Prime',
+  HV01: 'Core',
+  HG11: 'Prime',
+};
 const PRODUCT_SLUGS = {
   HG12: 'flexprime',
   HV01: 'core',
   HG11: 'prime',
 };
+
+let discoveredUnits = [];
+let discoverInFlight = null;
+
+function formatDiscoveredUnit(u) {
+  const shortFallback = (u.hostName || u.host || 'Unit').replace(/^headrush/i, '').replace(/\.local$/i, '') || u.host;
+  return {
+    host: u.host,
+    hostName: u.hostName ?? u.host,
+    product: u.product ?? null,
+    modelName: PRODUCT_NAMES[u.product] ?? u.product ?? (u.hostName || u.host),
+    shortName: PRODUCT_SHORT_NAMES[u.product] ?? shortFallback,
+  };
+}
+
+async function refreshDiscoveredUnits() {
+  if (discoverInFlight) return discoverInFlight;
+  discoverInFlight = (async () => {
+    try {
+      const raw = await HeadRush.discoverAll(hr.candidates);
+      const next = raw.map(formatDiscoveredUnit).sort((a, b) => a.shortName.localeCompare(b.shortName));
+      const changed = JSON.stringify(next) !== JSON.stringify(discoveredUnits);
+      discoveredUnits = next;
+      if (changed) broadcast('units', discoveredUnits);
+    } catch {}
+    finally { discoverInFlight = null; }
+    return discoveredUnits;
+  })();
+  return discoverInFlight;
+}
 
 async function liveSchemaInfo() {
   const subtree = await hr.subtree();
@@ -158,6 +193,12 @@ hr.on('close', () => broadcast('device', hr.status()));
 hr.on('host', () => { catalog = null; fsCountCache = null; categories.clear(); broadcast('device', hr.status()); });
 hr.on('error', () => broadcast('device', hr.status()));
 hr.connect().catch((e) => console.error('unit:', e.message)); // keeps retrying on its own
+// Keep an up-to-date list of online HeadRush units on LAN so the UI can show a 1-click unit switcher
+// whenever multiple units (e.g. Flex Prime + Core) are powered on. Skip periodic mDNS probes in local tests.
+if (!/^127\.0\.0\.1(?::\d+)?$/.test(process.env.HR_HOST ?? '')) {
+  refreshDiscoveredUnits();
+  setInterval(refreshDiscoveredUnits, 45_000).unref();
+}
 
 // ---- Block view model -------------------------------------------------------------------
 async function blockView(name) {
@@ -592,7 +633,7 @@ async function statusView() {
     if (typeof cpu?.CPUTimeSmoothed?.real === 'number') unit.cpu = Math.round(cpu.CPUTimeSmoothed.real);
     if (caps) unit.capabilities = caps;
   }
-  return { unit, bridge: bridgeInfo() };
+  return { unit, units: discoveredUnits, bridge: bridgeInfo() };
 }
 
 function sanitizeHost(raw) {
@@ -1330,6 +1371,7 @@ http.createServer(async (req, res) => {
     if (url.pathname === '/events') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
       res.write(`event: device\ndata: ${JSON.stringify(hr.status())}\n\n`);
+      res.write(`event: units\ndata: ${JSON.stringify(discoveredUnits)}\n\n`);
       res.write(`event: edited\ndata: ${JSON.stringify({ edited })}\n\n`);
       clients.add(res);
       req.on('close', () => clients.delete(res));
@@ -1346,7 +1388,7 @@ http.createServer(async (req, res) => {
       return res.end(JSON.stringify(live, null, 2) + '\n');
     }
     if (url.pathname === '/api/discover' && req.method === 'POST') {
-      const units = await HeadRush.discoverAll(hr.candidates);
+      const units = await refreshDiscoveredUnits();
       return json(res, 200, { units, candidates: hr.candidates });
     }
     if (url.pathname === '/api/host' && req.method === 'POST') {

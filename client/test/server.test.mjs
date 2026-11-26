@@ -321,5 +321,9 @@ describe('Bridge server API & validation paths', () => {
     const liveJson = await live.json();
     assert.equal(liveJson.unit.product, 'HV01');
     assert.equal(liveJson.objects['/Evil/API/Rigs'] !== undefined, true);
+
+    const status = await api('/api/status');
+    assert.equal(status.status, 200);
+    assert.ok(Array.isArray(status.json.units));
   });
 });

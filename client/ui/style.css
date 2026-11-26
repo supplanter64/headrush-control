@@ -162,6 +162,11 @@ header {
 .seg { display: inline-flex; background: var(--panel-2); border: 1px solid var(--line); border-radius: 7px; padding: 2px; gap: 2px; }
 .seg button { border: 0; background: none; color: var(--muted); font-size: 11px; padding: 4px 9px; border-radius: 5px; cursor: pointer; }
 .seg button.active { background: var(--accent-dim); color: var(--text); }
+.unit-switch[hidden] { display: none; }
+.unit-switch { border-radius: 8px; padding: 2px; flex: none; }
+.unit-switch button { font-size: 12px; font-weight: 600; padding: 5px 10px; border-radius: 6px; white-space: nowrap; }
+.unit-switch button:hover:not(.active):not(:disabled) { color: var(--text); }
+.unit-switch button:disabled { opacity: .6; cursor: default; }
 .tap-btn {
   width: 100%; padding: 16px; border-radius: 10px; border: 1px solid var(--accent); background: var(--accent-dim);
   color: var(--text); font-size: 15px; font-weight: 700; letter-spacing: .08em; cursor: pointer;
