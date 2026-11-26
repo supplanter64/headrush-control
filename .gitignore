@@ -6,8 +6,11 @@ HeadRushFlexPrime/
 HeadRushCore/
 HeadRushPrime/
 
-# Generated device API snapshots (re-generatable via backup/dump.mjs)
-backup/*.json
+# Local editor / IDE config
+.claude/
+
+# Generated offline raw snapshots
+backup/
 
 # Logs & dependencies
 *.log
