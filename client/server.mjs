@@ -1808,6 +1808,17 @@ async function updateDrums({ action, props }) {
     }
     if (Object.keys(typed).length) await hr.setParams(DRUMS, typed);
     if (Object.keys(strings).length) await hr.set(DRUMS, strings);
+    // Changing StyleList asynchronously updates StyleVariList & StyleVari on the unit (~150–250ms);
+    // wait briefly so drumsView() returns the new style's patterns instead of the old ones.
+    if ('StyleList' in typed && typed.StyleList !== cur.StyleList) {
+      const prevVari = cur.StyleVari;
+      const deadline = Date.now() + 500;
+      while (Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 80));
+        const now = await hr.get(DRUMS).catch(() => null);
+        if (now && now.StyleVari !== prevVari) break;
+      }
+    }
   }
   return drumsView();
 }
