@@ -152,3 +152,10 @@ npm test
 - **James Cornett** ([@jtcornett](https://github.com/jtcornett)) — Hardware testing, architecture direction, and project owner
 - **Google Gemini** ([@gemini-code-assist](https://github.com/gemini-code-assist)) — API reverse-engineering, bridge server, web UI, documentation, and test suite (built with Antigravity)
 
+## Disclaimer & Trademarks
+
+**HeadRush®** is a registered trademark of **inMusic Brands, Inc.**
+
+This is an independent, unofficial open-source project and is not affiliated with, endorsed by, or sponsored by inMusic Brands, Inc. or HeadRush. **No inMusic or HeadRush source code, firmware, presets, audio/IR/clone files, or artwork are included in this repository.** All code, icons, and documentation in this repository are original; the optional *Unit artwork* toggle (off by default) fetches block images live from your own HeadRush hardware over your local network.
+
+
