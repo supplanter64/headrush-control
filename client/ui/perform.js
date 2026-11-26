@@ -1,5 +1,6 @@
 // Performance view: big rig name, prev/next, dynamic 6/8/10 footswitches (with Bank A/B on Core), and tuner.
 import { initConnectionPanel, initTempoPanel, initDrumsPanel, initGlobalEqPanel, initMicPanel } from './tools.js';
+import { initPerformControls } from './controls-modal.js';
 const $ = (s) => document.querySelector(s);
 const el = (tag, attrs = {}, ...kids) => {
   const n = document.createElement(tag);
@@ -242,20 +243,26 @@ $('#prevRig').addEventListener('click', () => step(-1));
 $('#nextRig').addEventListener('click', () => step(1));
 $('#tunerBtn').addEventListener('click', () => setTuner(true));
 $('#tunerClose').addEventListener('click', () => setTuner(false));
-document.addEventListener('keydown', (e) => {
-  if (!$('#modal').hidden) return;
-  if (e.target.matches('input, select, textarea')) return;
-  if (e.key === 'ArrowLeft') step(-1);
-  else if (e.key === 'ArrowRight') step(1);
-  else if (e.key === 't') setTuner(!S.tuner.on);
-  else if (e.key === 'b' && S.switches.length === 10) {
-    S.bank = S.bank === 'A' ? 'B' : S.bank === 'B' ? 'all' : 'A';
-    renderSwitches();
-  } else if (/^[0-9]$/.test(e.key)) {
-    const n = e.key === '0' ? 10 : +e.key;
-    const btn = $(`#switches .fs[data-n="${n}"]`);
-    if (btn) btn.click();
-  }
+
+initPerformControls({
+  button: $('#ctrlBtn'),
+  getSwitchCount: () => S.switches.length || 6,
+  toast,
+  onAction: (id) => {
+    if (id === 'prevRig') step(-1);
+    else if (id === 'nextRig') step(1);
+    else if (id === 'tuner') setTuner(!S.tuner.on);
+    else if (id === 'cycleBank' && S.switches.length === 10) {
+      S.bank = S.bank === 'A' ? 'B' : S.bank === 'B' ? 'all' : 'A';
+      renderSwitches();
+    } else if (id.startsWith('fs')) {
+      const n = Number(id.slice(2));
+      const f = S.switches[n - 1];
+      if (!f) return;
+      const usable = f.mode === 'scene' || (f.mode === 'toggle' && f.module && f.module !== 'Unassigned');
+      if (usable) press(f);
+    }
+  },
 });
 
 // Keep the screen awake on stage (works on localhost/https; silently skipped elsewhere).

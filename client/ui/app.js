@@ -111,6 +111,21 @@ function openRigColorPop() {
     })));
   $('#rigColorPop').hidden = false;
 }
+function positionMenu(menu, anchor) {
+  if (menu.hidden) return;
+  const rect = anchor.getBoundingClientRect();
+  const mw = menu.offsetWidth || 210;
+  const mh = menu.offsetHeight || 180;
+  const pad = 10;
+  const left = Math.max(pad, Math.min(window.innerWidth - mw - pad, rect.right - mw));
+  const below = rect.bottom + 6;
+  const top = below + mh <= window.innerHeight - pad ? below : Math.max(pad, rect.top - mh - 6);
+  menu.style.position = 'fixed';
+  menu.style.left = `${Math.round(left)}px`;
+  menu.style.right = 'auto';
+  menu.style.top = `${Math.round(top)}px`;
+}
+
 $('#rigColorBtn').addEventListener('click', (e) => {
   e.stopPropagation();
   $('#rigMenu').hidden = true;
@@ -119,7 +134,13 @@ $('#rigColorBtn').addEventListener('click', (e) => {
 $('#rigMenuBtn').addEventListener('click', (e) => {
   e.stopPropagation();
   $('#rigColorPop').hidden = true;
-  $('#rigMenu').hidden = !$('#rigMenu').hidden;
+  const menu = $('#rigMenu');
+  const opening = menu.hidden;
+  document.querySelectorAll('.preset-menu').forEach((m) => { m.hidden = true; });
+  if (opening) {
+    menu.hidden = false;
+    requestAnimationFrame(() => positionMenu(menu, $('#rigMenuBtn')));
+  }
 });
 
 // Unit artwork is off by default: it belongs to HeadRush, is served by the unit itself, and
@@ -207,6 +228,9 @@ document.addEventListener('click', (e) => {
   if (!e.target.closest('.preset-wrap')) document.querySelectorAll('.preset-menu').forEach((m) => { m.hidden = true; });
   if (!e.target.closest('#rigColorBtn') && !e.target.closest('#rigColorPop')) $('#rigColorPop').hidden = true;
   if (!e.target.closest('#rigMenuBtn') && !e.target.closest('#rigMenu')) $('#rigMenu').hidden = true;
+});
+window.addEventListener('resize', () => {
+  document.querySelectorAll('.preset-menu').forEach((m) => { m.hidden = true; });
 });
 
 function setOn(slot, on) {
@@ -340,7 +364,15 @@ function buildPresetPicker(b) {
     class: 'ghost icon-btn',
     title: 'Save, rename, or delete block presets',
     'aria-label': 'Preset actions',
-    onclick: (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; },
+    onclick: (e) => {
+      e.stopPropagation();
+      const opening = menu.hidden;
+      document.querySelectorAll('.preset-menu').forEach((m) => { m.hidden = true; });
+      if (opening) {
+        menu.hidden = false;
+        requestAnimationFrame(() => positionMenu(menu, menuBtn));
+      }
+    },
   }, '⋯');
   const wrap = el('div', { class: 'preset-wrap' }, sel, menuBtn, menu);
   return wrap;

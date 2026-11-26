@@ -70,8 +70,11 @@ body.perform {
 @media (max-width: 640px) {
   .switches, .switches.cols-4, .switches.cols-5 { grid-template-columns: repeat(2, 1fr); gap: 10px; padding: 10px; }
   .fs { min-height: clamp(68px, 13dvh, 140px); }
-  .topbar { gap: 8px; padding: 8px 10px; }
+  .topbar { gap: 6px; padding: 8px 10px; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+  .topbar::-webkit-scrollbar { display: none; }
+  .topbar > * { flex: none; }
   .topbar .setlist, .tempo-sm { display: none; }
+  .tuner-btn { padding: 7px 10px; font-size: 13px; }
 }
 @media (max-height: 500px) {
   .switches { grid-template-columns: repeat(6, minmax(0, 1fr)); }
