@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
+  "license": "MIT",
   "description": "Zero-dependency Node.js client, local LAN bridge, CLI, and web UI for HeadRush Flex Prime, Core, and Prime processors",
   "engines": {
     "node": ">=22.0.0"
