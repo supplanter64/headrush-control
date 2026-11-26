@@ -139,6 +139,33 @@ async function jumpHistory(targetCursor) {
   }
 }
 
+async function toggleCompareHistory() {
+  if (historyBusy) throw Object.assign(new Error('undo/redo already in progress'), { status: 409 });
+  const plan = history.planCompareToggle();
+  if (plan.direction === 'none') {
+    return { ok: true, comparing: history.isComparing(), applied: 0, history: history.summary() };
+  }
+  historyBusy = true;
+  try {
+    for (const step of plan.steps) {
+      await applyHistoryEntry(step, plan.direction);
+    }
+    history.commitCompareToggle(plan.target, plan.nextCompareReturn);
+    // Keep edited flag true while auditioning original so the user doesn't lose edits by accident.
+    setEdited(!history.isAtSaved() || history.isComparing());
+    broadcastHistory();
+    broadcast('structure', { notification: 'historyCompare', comparing: history.isComparing() });
+    return {
+      ok: true,
+      comparing: history.isComparing(),
+      applied: plan.steps.length,
+      history: history.summary(),
+    };
+  } finally {
+    historyBusy = false;
+  }
+}
+
 hr.on('change', (c) => {
   if (c.path === '/Evil/API/Rigs' && c.prop === 'loadedID') { setEdited(false); clearHistory(); }
   broadcast('change', c);
@@ -436,28 +463,28 @@ async function setRigColor(color) {
 }
 
 // ---- Rig Snapshot Export / Import & Unit Backup -----------------------------------------
-async function exportRigSnapshot() {
+async function exportRigSnapshot(client = hr) {
   const [r, ch, tempo, chain, fs, p1, p2] = await Promise.all([
-    hr.get(RIGS),
-    hr.get(CHAIN),
-    hr.readParams('/Evil/Engine/Tempo'),
-    hr.chain(),
-    hr.get(FS),
-    hr.get('/Evil/Engine/Pedal1'),
-    hr.get('/Evil/Engine/Pedal2'),
+    client.get(RIGS),
+    client.get(CHAIN),
+    client.readParams('/Evil/Engine/Tempo'),
+    client.chain(),
+    client.get(FS),
+    client.get('/Evil/Engine/Pedal1'),
+    client.get('/Evil/Engine/Pedal2'),
   ]);
   const ioNames = ['Input', 'Output', 'Mix'];
   const activeSlots = chain.filter((s) => s.path);
   const blockNames = [...ioNames, ...activeSlots.map((s) => s.name)];
   const [serialized, slotOn] = await Promise.all([
-    Promise.all(blockNames.map(async (name) => [name, await hr.call(BLOCKS, 'serializeBlock', [name, 0]).catch(() => null)])),
-    Promise.all(activeSlots.map(async (s) => [s.slot, !!(await hr.get(s.path).catch(() => ({}))).On])),
+    Promise.all(blockNames.map(async (name) => [name, await client.call(BLOCKS, 'serializeBlock', [name, 0]).catch(() => null)])),
+    Promise.all(activeSlots.map(async (s) => [s.slot, !!(await client.get(s.path).catch(() => ({}))).On])),
   ]);
   const onBySlot = new Map(slotOn);
   return {
     format: 'headrush-rig-snapshot/v1',
     exportedAt: new Date().toISOString(),
-    unit: { product: r.product ?? null, host: hr.hostName || hr.host },
+    unit: { product: r.product ?? null, host: client.hostName || client.host },
     rig: {
       id: r.loadedID,
       name: r.loadedName,
@@ -566,7 +593,7 @@ async function transferRigToUnit({ targetHost, switchToTarget = false }) {
   await dest.resolveHost();
   const destRigs = await dest.get(RIGS);
   const destModel = PRODUCT_NAMES[destRigs?.product] ?? destRigs?.product ?? cleanTarget;
-  const result = await importRigSnapshot(snap, { client: dest, allowSkipUnsupported: true });
+  const result = await importRigSnapshot(snap, { client: dest, allowSkipUnsupported: true, record: false });
   if (switchToTarget) {
     await hr.setTarget(cleanTarget).catch(() => {});
     setEdited(true);
@@ -577,6 +604,151 @@ async function transferRigToUnit({ targetHost, switchToTarget = false }) {
     targetHost: cleanTarget,
     targetModel: destModel,
     switched: !!switchToTarget,
+  };
+}
+
+// ---- Batch Rig Compare & Sync Between Units ---------------------------------------------
+async function readUnitRigInventory(rawHost) {
+  const host = sanitizeHost(rawHost);
+  if (!host) throw Object.assign(new Error('unit host required'), { status: 400 });
+  const c = new HeadRush({ host });
+  await c.resolveHost();
+  const r = await c.get(RIGS);
+  const ids = r.AllRigIds ?? r.RigIds ?? [];
+  const names = r.AllRigNames ?? r.RigNames ?? [];
+  const colors = r.AllRigColors ?? r.RigColors ?? [];
+  const rigs = ids.map((id, i) => ({ id, name: names[i] ?? id, color: colors[i] ?? 0 }));
+  return {
+    host,
+    resolvedHost: c.host,
+    product: r.product ?? null,
+    modelName: PRODUCT_NAMES[r.product] ?? r.product ?? host,
+    shortName: PRODUCT_SHORT_NAMES[r.product] ?? host.replace(/\.local$/, ''),
+    hasVocals: !!r.hasVocals,
+    loadedId: r.loadedID ?? null,
+    loadedName: r.loadedName ?? null,
+    rigCount: rigs.length,
+    rigs,
+  };
+}
+
+async function compareUnitsView(hostA, hostB) {
+  let a = hostA ? sanitizeHost(hostA) : '';
+  let b = hostB ? sanitizeHost(hostB) : '';
+  if (!a || !b) {
+    const units = discoveredUnits.length >= 2 ? discoveredUnits : await refreshDiscoveredUnits();
+    if (units.length < 2) {
+      throw Object.assign(new Error('At least two HeadRush units must be online on your Wi-Fi to compare rigs'), { status: 400 });
+    }
+    a = a || (units[0].hostName || units[0].host);
+    b = b || (units[1].hostName || units[1].host);
+  }
+  if (a === b) throw Object.assign(new Error('Choose two different HeadRush units to compare'), { status: 400 });
+  const [invA, invB] = await Promise.all([readUnitRigInventory(a), readUnitRigInventory(b)]);
+  const mapA = new Map(invA.rigs.map((r) => [r.name.trim().toLowerCase(), r]));
+  const mapB = new Map(invB.rigs.map((r) => [r.name.trim().toLowerCase(), r]));
+  const onlyA = [];
+  const onlyB = [];
+  const both = [];
+  for (const [k, rA] of mapA) {
+    const rB = mapB.get(k);
+    if (rB) both.push({ name: rA.name, idA: rA.id, idB: rB.id, colorA: rA.color, colorB: rB.color });
+    else onlyA.push(rA);
+  }
+  for (const [k, rB] of mapB) {
+    if (!mapA.has(k)) onlyB.push(rB);
+  }
+  onlyA.sort((x, y) => x.name.localeCompare(y.name));
+  onlyB.sort((x, y) => x.name.localeCompare(y.name));
+  both.sort((x, y) => x.name.localeCompare(y.name));
+  const summary = ({ rigs: _r, ...rest }) => rest;
+  return { unitA: summary(invA), unitB: summary(invB), onlyA, onlyB, both };
+}
+
+async function waitForLoadedRig(client, rigId, timeoutMs = 3000) {
+  const end = Date.now() + timeoutMs;
+  while (Date.now() < end) {
+    const r = await client.get(RIGS).catch(() => null);
+    if (r?.loadedID === rigId) return true;
+    await new Promise((res) => setTimeout(res, 120));
+  }
+  return false;
+}
+
+async function syncRigsBetweenUnits({ sourceHost, targetHost, rigIds, saveOnTarget = true }) {
+  const srcHost = sanitizeHost(sourceHost);
+  const dstHost = sanitizeHost(targetHost);
+  if (!srcHost || !dstHost) throw Object.assign(new Error('sourceHost and targetHost required'), { status: 400 });
+  if (srcHost === dstHost) throw Object.assign(new Error('source and target units must be different'), { status: 400 });
+  if (!Array.isArray(rigIds) || !rigIds.length || rigIds.length > 20) {
+    throw Object.assign(new Error('rigIds must contain 1–20 rig IDs'), { status: 400 });
+  }
+  const src = new HeadRush({ host: srcHost });
+  const dst = new HeadRush({ host: dstHost });
+  await Promise.all([src.resolveHost(), dst.resolveHost()]);
+  const [srcRigs, dstRigs] = await Promise.all([src.get(RIGS), dst.get(RIGS)]);
+  const origSrcId = srcRigs.loadedID;
+  const origSrcSr = srcRigs.loadedSrID ?? '';
+  const srcNameById = new Map((srcRigs.AllRigIds ?? []).map((id, i) => [id, (srcRigs.AllRigNames ?? [])[i]]));
+  const existingDstNames = new Set((dstRigs.AllRigNames ?? []).map((n) => String(n).toLowerCase()));
+
+  const copied = [];
+  const failed = [];
+  try {
+    for (const rid of rigIds) {
+      const rigName = srcNameById.get(rid);
+      if (!rigName) {
+        failed.push({ id: rid, error: 'rig not found on source unit' });
+        continue;
+      }
+      try {
+        if ((await src.get(RIGS)).loadedID !== rid) {
+          await src.call(RIGS, 'loadRigConfirm', [rid, '']);
+          const loaded = await waitForLoadedRig(src, rid, 3500);
+          if (!loaded) throw new Error('timed out loading rig on source unit (check for unsaved changes dialog)');
+        }
+        const snap = await exportRigSnapshot(src);
+        const imp = await importRigSnapshot(snap, { client: dst, allowSkipUnsupported: true, record: false });
+        let savedName = null;
+        if (saveOnTarget) {
+          const base = cleanName(rigName) || 'Synced Rig';
+          let candidate = base;
+          let suffix = 2;
+          while (existingDstNames.has(candidate.toLowerCase())) {
+            candidate = `${base} (${suffix++})`;
+          }
+          const ok = await dst.call(RIGS, 'saveRigAs', [candidate, -1]);
+          if (ok === false) throw new Error(`destination unit refused to save "${candidate}"`);
+          existingDstNames.add(candidate.toLowerCase());
+          savedName = candidate;
+        }
+        copied.push({
+          id: rid,
+          name: rigName,
+          savedName,
+          blocks: imp.blocks,
+          skipped: imp.skipped,
+          warnings: imp.warnings,
+        });
+      } catch (e) {
+        failed.push({ id: rid, name: rigName, error: e.message });
+      }
+    }
+  } finally {
+    if (origSrcId) {
+      const nowSrc = await src.get(RIGS).catch(() => null);
+      if (nowSrc?.loadedID !== origSrcId) {
+        await src.call(RIGS, 'loadRigConfirm', [origSrcId, origSrcSr]).catch(() => {});
+        await waitForLoadedRig(src, origSrcId, 2500);
+      }
+    }
+  }
+  return {
+    ok: failed.length === 0,
+    sourceModel: PRODUCT_NAMES[srcRigs.product] ?? srcRigs.product ?? srcHost,
+    targetModel: PRODUCT_NAMES[dstRigs.product] ?? dstRigs.product ?? dstHost,
+    copied,
+    failed,
   };
 }
 
@@ -1626,6 +1798,15 @@ http.createServer(async (req, res) => {
     if (url.pathname === '/api/history/jump' && req.method === 'POST') {
       const { index } = await readBody(req);
       return json(res, 200, await jumpHistory(Number(index)));
+    }
+    if (url.pathname === '/api/history/compare' && req.method === 'POST') {
+      return json(res, 200, await toggleCompareHistory());
+    }
+    if (url.pathname === '/api/units/compare') {
+      return json(res, 200, await compareUnitsView(url.searchParams.get('a'), url.searchParams.get('b')));
+    }
+    if (url.pathname === '/api/units/sync' && req.method === 'POST') {
+      return json(res, 200, await syncRigsBetweenUnits(await readBody(req)));
     }
     if (url.pathname === '/api/status') return json(res, 200, await statusView());
     if (url.pathname === '/api/schema/diff') return json(res, 200, await schemaDiffView());

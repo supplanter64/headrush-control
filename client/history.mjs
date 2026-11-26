@@ -6,10 +6,12 @@ export class UndoHistory {
     this.entries = [];
     this.cursor = 0;      // number of applied entries (0..entries.length)
     this.savedCursor = 0; // cursor matching last clean/saved state, or null if unreachable
+    this.compareReturnCursor = null; // non-null while auditioning savedCursor in A/B Compare mode
     this._nextId = 1;
   }
 
   record({ kind, label, coalesceKey = null, before, after, now = Date.now() }) {
+    this.compareReturnCursor = null;
     // Branching discards any undone redo entries ahead of cursor.
     if (this.cursor < this.entries.length) {
       this.entries.length = this.cursor;
@@ -52,16 +54,41 @@ export class UndoHistory {
 
   markSaved() {
     this.savedCursor = this.cursor;
+    this.compareReturnCursor = null;
   }
 
   clear() {
     this.entries = [];
     this.cursor = 0;
     this.savedCursor = 0;
+    this.compareReturnCursor = null;
   }
 
   isAtSaved() {
     return this.savedCursor !== null && this.cursor === this.savedCursor;
+  }
+
+  isComparing() {
+    return this.compareReturnCursor !== null;
+  }
+
+  planCompareToggle() {
+    if (this.savedCursor === null) {
+      throw Object.assign(new Error('saved state is no longer in history'), { status: 400 });
+    }
+    if (this.compareReturnCursor !== null) {
+      const target = Math.min(this.entries.length, Math.max(0, this.compareReturnCursor));
+      return { ...this.planJump(target), nextCompareReturn: null, enteringCompare: false };
+    }
+    if (this.cursor === this.savedCursor) {
+      return { direction: 'none', target: this.cursor, steps: [], nextCompareReturn: null, enteringCompare: false };
+    }
+    return { ...this.planJump(this.savedCursor), nextCompareReturn: this.cursor, enteringCompare: true };
+  }
+
+  commitCompareToggle(targetCursor, nextCompareReturn) {
+    this.cursor = targetCursor;
+    this.compareReturnCursor = nextCompareReturn;
   }
 
   planJump(targetCursor) {
@@ -82,11 +109,14 @@ export class UndoHistory {
 
   commitJump(targetCursor) {
     this.cursor = targetCursor;
+    this.compareReturnCursor = null;
   }
 
   summary() {
     const canUndo = this.cursor > 0;
     const canRedo = this.cursor < this.entries.length;
+    const comparing = this.compareReturnCursor !== null;
+    const canCompare = this.savedCursor !== null && (comparing || this.cursor !== this.savedCursor);
     const items = [
       {
         index: 0,
@@ -112,6 +142,8 @@ export class UndoHistory {
       savedCursor: this.savedCursor,
       canUndo,
       canRedo,
+      canCompare,
+      comparing,
       undoLabel: canUndo ? this.entries[this.cursor - 1].label : null,
       redoLabel: canRedo ? this.entries[this.cursor].label : null,
       items,

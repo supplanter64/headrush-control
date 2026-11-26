@@ -502,6 +502,9 @@ html[data-controls="sliders"] .toggle button { background: var(--panel); }
 }
 .undo-group button:hover:not(:disabled) { background: #2a2e35; }
 .undo-group button:disabled { opacity: .35; cursor: default; }
+.undo-group .compare-btn { font-size: 11px; font-weight: 700; letter-spacing: .03em; padding: 6px 7px; min-width: 34px; color: var(--muted); }
+.undo-group .compare-btn:not(:disabled) { color: var(--text); }
+.undo-group .compare-btn.comparing { background: rgba(242, 184, 75, .2); color: var(--warn); box-shadow: inset 0 0 0 1px var(--warn); }
 .undo-group #historyBtn { font-size: 11px; padding: 6px 6px; min-width: 22px; color: var(--muted); }
 .undo-group #historyBtn.has-items { color: var(--accent); }
 .history-pop { width: min(330px, 92vw); display: flex; flex-direction: column; gap: 10px; }
@@ -517,6 +520,25 @@ html[data-controls="sliders"] .toggle button { background: var(--panel); }
 .hist-dot { width: 12px; text-align: center; color: var(--accent); flex: none; }
 .hist-row.undone .hist-dot { color: var(--muted); }
 .hist-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---- Unit Rig Compare & Sync ---- */
+.sync-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
+.sync-tabs { flex-wrap: wrap; }
+.sync-search { width: min(240px, 100%); margin-left: auto; }
+.sync-body { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+.sync-batch-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.sync-go-btn {
+  border: 1px solid var(--accent); background: var(--accent-dim); color: var(--text);
+  border-radius: 8px; padding: 6px 12px; font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.sync-go-btn:disabled { opacity: .45; cursor: default; }
+.sync-list { display: flex; flex-direction: column; gap: 5px; max-height: 400px; overflow-y: auto; }
+.sync-row {
+  display: flex; align-items: center; gap: 9px; padding: 7px 10px; border-radius: 8px;
+  background: var(--panel-2); border: 1px solid var(--line); font-size: 13px;
+}
+.sync-row.selected { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--panel-2)); }
+.sync-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .modal-actions button {
   border: 1px solid var(--line); background: var(--panel-2); color: var(--text); border-radius: 8px; padding: 8px 14px; font-size: 14px; cursor: pointer;

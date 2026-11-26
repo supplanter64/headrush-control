@@ -72,4 +72,34 @@ describe('UndoHistory stack, coalescing, and jump planning', () => {
     assert.deepEqual(h.entries.map((e) => e.label), ['Edit 3', 'Branch A']);
     assert.equal(h.summary().canRedo, false);
   });
+
+  it('toggles A/B Compare cleanly between edited state and saved original', () => {
+    const h = new UndoHistory({ maxEntries: 50, coalesceMs: 1500 });
+    assert.equal(h.summary().canCompare, false);
+
+    h.record({ kind: 'props', label: 'Drive', before: 0.2, after: 0.6, now: 1000 });
+    h.record({ kind: 'props', label: 'Tone', before: 0.5, after: 0.8, now: 4000 });
+    assert.equal(h.summary().canCompare, true);
+    assert.equal(h.summary().comparing, false);
+
+    // Enter A/B Compare -> jumps back to savedCursor (0)
+    const enter = h.planCompareToggle();
+    assert.equal(enter.direction, 'undo');
+    assert.equal(enter.target, 0);
+    assert.equal(enter.enteringCompare, true);
+    assert.equal(enter.nextCompareReturn, 2);
+    h.commitCompareToggle(enter.target, enter.nextCompareReturn);
+    assert.equal(h.summary().comparing, true);
+    assert.equal(h.summary().canCompare, true);
+
+    // Toggle back -> jumps forward to cursor 2
+    const exit = h.planCompareToggle();
+    assert.equal(exit.direction, 'redo');
+    assert.equal(exit.target, 2);
+    assert.equal(exit.enteringCompare, false);
+    assert.equal(exit.nextCompareReturn, null);
+    h.commitCompareToggle(exit.target, exit.nextCompareReturn);
+    assert.equal(h.summary().comparing, false);
+    assert.equal(h.cursor, 2);
+  });
 });

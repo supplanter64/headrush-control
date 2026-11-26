@@ -435,5 +435,85 @@ describe('Bridge server API & validation paths', () => {
     assert.equal(j.json.applied, 2);
     assert.equal(mock.objects['/Evil/Engine/Patch/Anxiety_OD'].value.Drive, 0.9);
     assert.equal(mock.objects['/Evil/Engine/FootSwitch'].value.UserFootSwitchText1, 'Solo Boost');
+
+    // A/B Compare toggle: jump to saved original (0) and back to edited state!
+    const c1 = await api('/api/history/compare', {});
+    assert.equal(c1.status, 200);
+    assert.equal(c1.json.comparing, true);
+    assert.equal(mock.objects['/Evil/Engine/FootSwitch'].value.UserFootSwitchText1, '');
+    const c2 = await api('/api/history/compare', {});
+    assert.equal(c2.status, 200);
+    assert.equal(c2.json.comparing, false);
+    assert.equal(mock.objects['/Evil/Engine/FootSwitch'].value.UserFootSwitchText1, 'Solo Boost');
+  });
+
+  it('compares rig inventories between two units and batch-syncs missing rigs safely', async () => {
+    const savedNames = [];
+    const destSlots = Array(14).fill(0);
+    const destServer = http.createServer((req, res) => {
+      let body = '';
+      req.on('data', (c) => (body += c));
+      req.on('end', () => {
+        res.setHeader('Content-Type', 'application/json');
+        if (req.url === '/api/v1/object-meta/Evil/Engine/Patch/Chain') return res.end(JSON.stringify({ properties: { Routing: { type: 'integer', minimum: 0, maximum: 4 } } }));
+        if (req.url === '/api/v1/object-meta/Evil/Engine/Tempo') return res.end(JSON.stringify({ properties: { Tempo: { type: 'number', minimum: 30, maximum: 240 } } }));
+        if (req.url === '/api/v1/object-meta/Evil/API/Rigs') return res.end(JSON.stringify({ properties: { loadedColor: { type: 'integer', minimum: 1, maximum: 13 } } }));
+        if (req.url === '/api/v1/object-meta/Evil/Engine/Patch/Anxiety_OD') return res.end(JSON.stringify({ properties: { On: { type: 'boolean' } } }));
+        if (req.url === '/api/v1/object-properties/Evil/API/Rigs') {
+          if (req.method === 'PUT') return res.end('{"ok":true}');
+          return res.end(JSON.stringify({
+            product: 'HG12', hasVocals: false, loadedID: 'fp-1', loadedName: 'Flex Only', loadedColor: 1,
+            AllRigIds: ['fp-1', ...savedNames.map((n, i) => `saved-${i}`)],
+            AllRigNames: ['Flex Only', ...savedNames],
+            AllRigColors: [3, ...savedNames.map(() => 2)],
+          }));
+        }
+        if (req.url === '/api/v1/object-properties/Evil/API/Blocks') return res.end(JSON.stringify({ ModuleTypes: ['Empty Slot', 'Anxiety OD'] }));
+        if (req.url === '/api/v1/object-properties/Evil/Engine/Patch/Chain') {
+          if (req.method === 'PUT') return res.end('{"ok":true}');
+          return res.end(JSON.stringify({ Routing: 0, ...Object.fromEntries(destSlots.map((v, i) => [`ModuleType${i + 1}`, v])) }));
+        }
+        if (req.url === '/api/v1/object-properties/Evil/Engine/Tempo') return res.end(JSON.stringify({ Tempo: 0.5 }));
+        if (req.url === '/api/v1/object-properties/Evil/Engine/Patch/Anxiety_OD') return res.end('{"ok":true}');
+        if (req.url === '/api/v1/object-method/Evil/Engine/Patch/Chain/setModuleTypeInternal') {
+          const [slot, idx] = JSON.parse(body).arguments;
+          destSlots[slot] = idx;
+          return res.end(JSON.stringify({ methodReturnValue: true }));
+        }
+        if (req.url === '/api/v1/object-method/Evil/API/Blocks/deserializeBlock') return res.end(JSON.stringify({ methodReturnValue: true }));
+        if (req.url === '/api/v1/object-method/Evil/API/Rigs/saveRigAs') {
+          savedNames.push(JSON.parse(body).arguments[0]);
+          return res.end(JSON.stringify({ methodReturnValue: true }));
+        }
+        res.statusCode = 404;
+        res.end('{}');
+      });
+    });
+    await new Promise((r) => destServer.listen(0, '127.0.0.1', r));
+    const destPort = destServer.address().port;
+    const srcPort = mock.server.address().port;
+    try {
+      const cmp = await api(`/api/units/compare?a=127.0.0.1:${srcPort}&b=127.0.0.1:${destPort}`);
+      assert.equal(cmp.status, 200);
+      assert.equal(cmp.json.unitA.modelName, 'HeadRush Core');
+      assert.equal(cmp.json.unitB.modelName, 'HeadRush Flex Prime');
+      assert.deepEqual(cmp.json.onlyA.map((r) => r.name), ['Mock Rig']);
+      assert.deepEqual(cmp.json.onlyB.map((r) => r.name), ['Flex Only']);
+      assert.deepEqual(cmp.json.both, []);
+
+      const synced = await api('/api/units/sync', {
+        sourceHost: `127.0.0.1:${srcPort}`,
+        targetHost: `127.0.0.1:${destPort}`,
+        rigIds: ['rig-1'],
+        saveOnTarget: true,
+      });
+      assert.equal(synced.status, 200);
+      assert.equal(synced.json.ok, true);
+      assert.equal(synced.json.copied.length, 1);
+      assert.equal(synced.json.copied[0].savedName, 'Mock Rig');
+      assert.deepEqual(savedNames, ['Mock Rig']);
+    } finally {
+      await new Promise((r) => destServer.close(r));
+    }
   });
 });
