@@ -10,12 +10,13 @@ body.perform {
 .perform button { font-family: inherit; -webkit-tap-highlight-color: transparent; }
 
 .topbar { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
-.topbar .tab { color: var(--muted); text-decoration: none; font-size: 14px; border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; }
+.topbar .tab { color: var(--text); text-decoration: none; font-size: 13px; border: 1px solid var(--btn-line); background: var(--btn); border-radius: 8px; padding: 7px 12px; }
+.topbar .tab:hover, .tempo-btn:hover, .tuner-btn:hover { background: var(--btn-hover); border-color: #545b68; }
 .topbar .setlist { color: var(--muted); font-size: 13px; text-transform: uppercase; letter-spacing: .08em; }
 .topbar .spacer { flex: 1; }
-.tempo-sm { font-variant-numeric: tabular-nums; font-size: 14px; color: var(--muted); }
-.tempo-btn { border: 1px solid var(--line); background: var(--panel-2); border-radius: 8px; padding: 7px 11px; color: var(--text); cursor: pointer; }
-.tuner-btn { border: 1px solid var(--line); background: var(--panel-2); color: var(--text); border-radius: 8px; padding: 7px 14px; font-size: 14px; cursor: pointer; }
+.tempo-sm { font-variant-numeric: tabular-nums; font-size: 14px; color: var(--text); }
+.tempo-btn { border: 1px solid var(--btn-line); background: var(--btn); border-radius: 8px; padding: 7px 11px; color: var(--text); cursor: pointer; }
+.tuner-btn { border: 1px solid var(--btn-line); background: var(--btn); color: var(--text); border-radius: 8px; padding: 7px 14px; font-size: 13px; cursor: pointer; }
 
 /* ---- Rig ---- */
 .rigbar { display: grid; grid-template-columns: minmax(64px, 12vw) 1fr minmax(64px, 12vw); align-items: stretch; min-height: 0; overflow: hidden; }
