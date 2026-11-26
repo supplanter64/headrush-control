@@ -105,6 +105,34 @@ header {
 .api-diff-line.add { color: var(--accent); }
 .api-diff-line.rem { color: #ff9b94; }
 .api-diff-line.mod { color: var(--warn); }
+
+/* ---- Perform Shortcuts & Web MIDI Modal ---- */
+.ctrl-modal-box { width: min(560px, 94vw); display: flex; flex-direction: column; gap: 12px; max-height: 86dvh; }
+.ctrl-body { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; min-height: 0; }
+.ctrl-list { display: flex; flex-direction: column; gap: 5px; max-height: 330px; overflow-y: auto; padding-right: 2px; }
+.ctrl-row {
+  display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center;
+  background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; font-size: 13px;
+}
+.ctrl-row.learning { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--panel-2)); }
+.ctrl-kbd {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--text);
+  background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; min-width: 72px; text-align: center;
+}
+.ctrl-row-btns { display: flex; align-items: center; gap: 5px; }
+.ctrl-midi-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.ctrl-midi-bar select {
+  flex: 1; min-width: 150px; background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
+  border-radius: 8px; padding: 6px 9px; font-size: 12px;
+}
+.ctrl-midi-bar button.primary {
+  border: 1px solid var(--accent); background: var(--accent-dim); color: var(--text);
+  border-radius: 8px; padding: 6px 11px; font-size: 12px; cursor: pointer;
+}
+.ctrl-monitor {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--muted);
+  background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px;
+}
 .kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 12px; align-items: baseline; }
 .kv > :nth-child(odd) { color: var(--muted); }
 .kv strong { font-weight: 600; word-break: break-all; }
@@ -435,7 +463,7 @@ html[data-controls="sliders"] .toggle button { background: var(--panel); }
 .swatch:hover { border-color: #444a52; }
 .swatch.active { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--panel-2)); }
 .sw-dot { width: 12px; height: 12px; border-radius: 50%; flex: none; border: 1px solid rgba(255,255,255,.15); }
-.rig-menu { left: 0; right: auto; min-width: 195px; }
+.rig-menu { min-width: 215px; }
 .menu-sep { height: 1px; background: var(--line); margin: 4px 2px; }
 
 /* ---- Modal ---- */
@@ -451,12 +479,12 @@ html[data-controls="sliders"] .toggle button { background: var(--panel); }
 .modal-box .modal-error { color: #ff9b94; margin: -6px 0 14px; }
 .modal-actions button.primary { border-color: var(--accent); background: var(--accent-dim); }
 .save { display: flex; gap: 6px; margin-left: 6px; }
-.save button {
+.save > button, .save > .pop-wrap > button {
   border: 1px solid var(--line); background: var(--panel-2); color: var(--text); border-radius: 8px;
   padding: 7px 12px; font-size: 13px; cursor: pointer;
 }
-.save button:hover { border-color: #444a52; }
-.save button:disabled { opacity: .4; cursor: default; }
+.save > button:hover, .save > .pop-wrap > button:hover { border-color: #444a52; }
+.save > button:disabled, .save > .pop-wrap > button:disabled { opacity: .4; cursor: default; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .modal-actions button {
   border: 1px solid var(--line); background: var(--panel-2); color: var(--text); border-radius: 8px; padding: 8px 14px; font-size: 14px; cursor: pointer;
@@ -507,18 +535,19 @@ html[data-controls="sliders"] .toggle button { background: var(--panel); }
   .browser .col { max-height: 260px; }
 }
 
-/* ---- Block preset menu ---- */
+/* ---- Block preset menu & rig actions menu ---- */
 .preset-wrap { position: relative; display: inline-flex; align-items: center; gap: 4px; }
 .icon-btn { padding: 7px 10px; font-weight: 700; letter-spacing: .05em; }
 .preset-menu {
-  position: absolute; top: calc(100% + 6px); right: 0; z-index: 20; min-width: 170px;
+  position: fixed; z-index: 35; width: max-content; min-width: 200px; max-width: calc(100vw - 20px);
   background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 6px;
-  display: flex; flex-direction: column; gap: 2px; box-shadow: 0 10px 28px rgba(0, 0, 0, .5);
+  display: flex; flex-direction: column; gap: 2px; box-shadow: 0 14px 36px rgba(0, 0, 0, .6);
 }
 .preset-menu[hidden] { display: none; }
 .preset-menu button {
-  text-align: left; background: none; border: 0; border-radius: 6px; padding: 7px 10px;
-  color: var(--text); font-size: 13px; cursor: pointer;
+  display: block; width: 100%; text-align: left; white-space: nowrap;
+  background: none; border: 0; border-radius: 7px; padding: 9px 12px;
+  color: var(--text); font-size: 13px; line-height: 1.25; cursor: pointer;
 }
 .preset-menu button:hover:not(:disabled) { background: var(--panel-2); }
 .preset-menu button:disabled { color: var(--off); cursor: not-allowed; }
@@ -765,9 +794,11 @@ html[data-controls="sliders"] .toggle button { background: var(--panel); }
   .rig-pick { padding: 3px 6px; }
   .rig h1 { font-size: 18px; }
   .save { margin-left: 0; flex: 1 1 100%; }
-  .save button { flex: 1; padding: 8px 10px; }
-  .save .pop-wrap { flex: none; }
-  .save .icon-btn { width: 40px; }
+  .save > button { flex: 1; padding: 8px 10px; }
+  .save > .pop-wrap { flex: none; }
+  .save > .pop-wrap > .icon-btn { width: 40px; padding: 8px 0; text-align: center; }
+  .preset-menu { min-width: 220px; }
+  .preset-menu button { padding: 11px 14px; font-size: 14px; }
 
   .right {
     flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none;
@@ -786,7 +817,6 @@ html[data-controls="sliders"] .toggle button { background: var(--panel); }
     border-radius: 16px; padding: 16px;
     box-shadow: 0 -10px 36px rgba(0, 0, 0, .7), 0 0 0 100vmax rgba(0, 0, 0, .4);
   }
-  .rig-menu { left: auto; right: 0; }
 
   main {
     padding: 10px max(10px, env(safe-area-inset-right)) 18px max(10px, env(safe-area-inset-left));

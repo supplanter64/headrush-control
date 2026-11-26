@@ -1,6 +1,25 @@
 # HeadRush Control
 
+[![Tests](https://github.com/jtcornett/headrush-control/actions/workflows/test.yml/badge.svg)](https://github.com/jtcornett/headrush-control/actions/workflows/test.yml)
+![Node.js 22+](https://img.shields.io/badge/node-%3E%3D22-3ddc97)
+![License: MIT](https://img.shields.io/badge/license-MIT-blue)
+
 Zero-dependency Node.js (22+) client, local LAN bridge, CLI, and custom web UI for **HeadRush Flex Prime**, **HeadRush Core**, and **HeadRush Prime** guitar processors over Wi-Fi/LAN.
+
+## Screenshots
+
+| Desktop Editor | Performance Mode (10-Switch Core) |
+| --- | --- |
+| ![HeadRush Control Desktop Editor](docs/screenshots/editor-desktop.png) | ![HeadRush Control Performance Mode](docs/screenshots/perform-desktop.png) |
+
+<details>
+<summary>Mobile Editor (Scrollable Signal Chain &amp; Touch Sliders)</summary>
+
+<p align="center">
+  <img src="docs/screenshots/editor-mobile.png" alt="HeadRush Control Mobile Editor" width="320">
+</p>
+
+</details>
 
 ## Requirements
 
@@ -51,7 +70,7 @@ HR_HOST=headrushflexprime.local PORT=8787 node client/server.mjs
 - **Connection, LAN QR & API Check** (*Live* indicator): Displays resolved unit hostname/IP, device model, live DSP CPU %, manual host switcher, `Auto-discover`, `Scan LAN`, an in-browser **API Check** modal that diffs your live unit against the saved baseline after firmware updates, and a scannable SVG QR code for opening `/perform` or `/` on an iPad or phone.
 
 ### Performance Mode (`/perform`)
-- Stage-ready layout with large rig title, next-rig preview, prev/next stepping (`←`/`→`), adaptive **6 / 8 / 10** footswitch/scene pads (with a **Bank A / Bank B / All** switcher on 10-switch Core units; keyboard shortcuts `1`–`9`, `0` for FS 10, `b` to cycle banks), full-screen chromatic **Tuner** (`t`), **Mic** (on Core/Prime), **Global EQ**, **Drums**, **Tap Tempo**, Connection/QR popover, and Screen Wake Lock.
+- Stage-ready layout with large rig title, next-rig preview, prev/next stepping (`←`/`→`), adaptive **6 / 8 / 10** footswitch/scene pads (with a **Bank A / Bank B / All** switcher on 10-switch Core units; keyboard shortcuts `1`–`9`, `0` for FS 10, `b` to cycle banks), customizable **Keys / Bluetooth Pedal & Web MIDI** foot-controller bindings (*Keys*, including an AirTurn `PageUp`/`PageDown` preset and MIDI Learn for CC/Note/PC controllers), full-screen chromatic **Tuner** (`t`), **Mic** (on Core/Prime), **Global EQ**, **Drums**, **Tap Tempo**, Connection/QR/API Check popover, and Screen Wake Lock.
 
 ## Read-Only CLI (`client/hr.mjs`)
 
