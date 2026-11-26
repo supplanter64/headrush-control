@@ -1,0 +1,173 @@
+// Global Settings view: Audio I/O (including Core's Output Routing Matrix), General,
+// Expression Pedal, MIDI settings, and onboard storage gauge. Renders inside #editor.
+
+const el = (tag, attrs = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') n.className = v;
+    else if (k === 'style') n.style.cssText = v;
+    else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+    else if (v !== undefined && v !== null && v !== false) n.setAttribute(k, v);
+  }
+  for (const k of kids) if (k !== null && k !== undefined && k !== false) n.append(k);
+  return n;
+};
+
+const post = async (url, body) => {
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error ?? `${url} failed (${r.status})`);
+  return j;
+};
+
+const TABS = [
+  ['audio', 'Audio I/O'],
+  ['general', 'General'],
+  ['pedal', 'Expression Pedal'],
+  ['midi', 'MIDI'],
+];
+
+export function createSettingsController({ container, toast, onClose }) {
+  const st = { open: false, tab: 'audio', data: null };
+  let reloadTimer = null;
+
+  async function load() {
+    const r = await fetch('/api/settings');
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? 'could not read global settings');
+    st.data = await r.json();
+    if (st.open) render();
+  }
+
+  async function open(tab = st.tab) {
+    st.open = true;
+    st.tab = tab;
+    container.replaceChildren(el('div', { class: 'empty' }, 'Loading global settings…'));
+    try { await load(); }
+    catch (e) { toast(e.message); container.replaceChildren(el('div', { class: 'empty' }, e.message)); }
+  }
+
+  function close() {
+    st.open = false;
+  }
+
+  async function save(section, props) {
+    try {
+      st.data = await post('/api/settings', { section, props });
+      if (st.open) render();
+    } catch (e) {
+      toast(e.message);
+    }
+  }
+
+  function renderControl(section, c) {
+    if (c.kind === 'choice') {
+      const sel = el('select', { onchange: () => save(section, { [c.key]: +sel.value }) },
+        ...c.options.map((opt, i) => el('option', { value: String((c.min ?? 0) + i) }, opt)));
+      sel.value = String(c.value);
+      return el('div', { class: 'set-item' },
+        el('span', { class: 'set-label' }, c.label),
+        sel);
+    }
+    if (c.kind === 'toggle') {
+      const [offTxt, onTxt] = c.states ?? ['Off', 'On'];
+      const btn = el('button', {
+        class: `chip ${c.value ? 'active' : ''}`,
+        onclick: () => save(section, { [c.key]: !c.value }),
+      }, c.value ? onTxt : offTxt);
+      return el('div', { class: 'set-item' },
+        el('span', { class: 'set-label' }, c.label),
+        btn);
+    }
+    if (c.kind === 'int') {
+      const inp = el('input', {
+        type: 'number', min: String(c.min), max: String(c.max), value: String(c.value),
+        onchange: () => save(section, { [c.key]: Math.round(Number(inp.value) || 0) }),
+      });
+      return el('div', { class: 'set-item' },
+        el('span', { class: 'set-label' }, c.label),
+        inp);
+    }
+    return null;
+  }
+
+  function renderSection(sectionId) {
+    const sec = st.data.sections?.[sectionId];
+    if (!sec) return el('div', { class: 'empty' }, 'No settings available.');
+
+    // Group controls preserving order. Controls with a `row` property inside a group
+    // (e.g. Core's Output | Guitar | XLR / 1/4" / Phones) render as a crisp routing matrix.
+    const groups = [];
+    const byGroup = new Map();
+    for (const c of sec.controls) {
+      let g = byGroup.get(c.group);
+      if (!g) { g = { name: c.group, flat: [], matrixRows: new Map(), cols: [] }; byGroup.set(c.group, g); groups.push(g); }
+      if (c.row && c.kind === 'toggle') {
+        if (!g.cols.includes(c.label)) g.cols.push(c.label);
+        if (!g.matrixRows.has(c.row)) g.matrixRows.set(c.row, new Map());
+        g.matrixRows.get(c.row).set(c.label, c);
+      } else {
+        g.flat.push(c);
+      }
+    }
+
+    return el('div', { class: 'hw-stack' }, ...groups.map((g) => {
+      const kids = [el('div', { class: 'pop-head' }, el('strong', {}, g.name))];
+      if (g.flat.length) {
+        kids.push(el('div', { class: 'set-grid' }, ...g.flat.map((c) => renderControl(sectionId, c))));
+      }
+      if (g.matrixRows.size) {
+        const thead = el('tr', {}, el('th', {}, 'Source'), ...g.cols.map((col) => el('th', {}, col)));
+        const tbody = [...g.matrixRows.entries()].map(([rowName, colMap]) =>
+          el('tr', {},
+            el('td', { class: 'mx-row-name' }, rowName),
+            ...g.cols.map((col) => {
+              const c = colMap.get(col);
+              if (!c) return el('td', {}, '—');
+              const [offTxt, onTxt] = c.states ?? ['Off', 'On'];
+              return el('td', {}, el('button', {
+                class: `chip mx-btn ${c.value ? 'active' : ''}`,
+                onclick: () => save(sectionId, { [c.key]: !c.value }),
+              }, c.value ? onTxt : offTxt));
+            })));
+        kids.push(el('div', { class: 'mx-wrap' }, el('table', { class: 'mx-table' }, el('thead', {}, thead), el('tbody', {}, ...tbody))));
+      }
+      return el('div', { class: 'hw-card' }, ...kids);
+    }));
+  }
+
+  function render() {
+    if (!st.open || !st.data) return;
+    const model = st.data.capabilities?.modelName;
+    const storage = st.data.storage;
+    const pct = storage ? Math.min(100, Math.max(0, Math.round((storage.used ?? 0) * 100))) : null;
+
+    const storageBadge = storage?.text
+      ? el('div', { class: 'storage-box', title: storage.text },
+          el('div', { class: 'storage-meta' }, el('span', { class: 'label' }, 'Storage'), el('span', {}, storage.text)),
+          el('div', { class: 'storage-bar' }, el('div', { class: 'storage-fill', style: `width:${pct}%` })))
+      : null;
+
+    const head = el('div', { class: 'assign-head' },
+      el('div', {},
+        el('h2', {}, 'Global Settings'),
+        el('div', { class: 'sub' }, model ? `${model} · hardware-wide settings (saved automatically on the unit)` : 'Hardware-wide settings')),
+      el('div', { class: 'seg' }, ...TABS.map(([id, label]) =>
+        el('button', { class: st.tab === id ? 'active' : '', onclick: () => { st.tab = id; render(); } }, label))),
+      el('div', { class: 'spacer' }),
+      storageBadge,
+      el('button', { class: 'ghost', onclick: () => { close(); onClose?.(); } }, 'Close'));
+
+    container.replaceChildren(head, renderSection(st.tab));
+  }
+
+  return {
+    get isOpen() { return st.open; },
+    open,
+    close,
+    refreshSoon() {
+      if (!st.open) return;
+      clearTimeout(reloadTimer);
+      reloadTimer = setTimeout(() => load().catch(() => {}), 200);
+    },
+  };
+}

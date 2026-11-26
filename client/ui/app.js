@@ -3,6 +3,7 @@ import { renderChain as renderChainDiagram, routingIcon, ROUTINGS, catInfo, catI
 import { initConnectionPanel, initTempoPanel, initDrumsPanel, initGlobalEqPanel, initMicPanel } from './tools.js';
 import { createAssignController } from './assign.js';
 import { createSetlistManager } from './setlists.js';
+import { createSettingsController } from './settings.js';
 const $ = (s) => document.querySelector(s);
 const el = (tag, attrs = {}, ...kids) => {
   const n = document.createElement(tag);
@@ -186,7 +187,9 @@ async function select(name) {
   S.browse = null;
   assignCtrl.close();
   setlistMgr.close();
+  settingsCtrl.close();
   $('#assignBtn').classList.remove('playing');
+  $('#settingsBtn').classList.remove('playing');
   S.selected = name;
   renderChain();
   const r = await fetch(`/api/block?name=${encodeURIComponent(name)}`);
@@ -534,7 +537,9 @@ const presetCache = new Map();
 async function openBrowser(slot) {
   assignCtrl.close();
   setlistMgr.close();
+  settingsCtrl.close();
   $('#assignBtn').classList.remove('playing');
+  $('#settingsBtn').classList.remove('playing');
   const current = S.state.chain.find((s) => s.slot === slot && s.path) ?? null;
   S.browse = { slot, current, models: null, category: null, model: null, presets: null, q: '' };
   S.selected = current?.name ?? null;
@@ -893,6 +898,11 @@ document.addEventListener('keydown', (e) => {
   if (!$('#fileModal').hidden) { if (e.key === 'Escape') closeFileBrowser(); return; }
   if (!$('#modal').hidden) return;
   if (e.key === 'Escape') {
+    if (settingsCtrl.isOpen && $('#drawer').hidden) {
+      settingsCtrl.close(); $('#settingsBtn').classList.remove('playing');
+      $('#editor').replaceChildren(el('div', { class: 'empty' }, 'Select a block in the chain to edit it.'));
+      return;
+    }
     if (setlistMgr.isOpen && $('#drawer').hidden) {
       setlistMgr.close();
       $('#editor').replaceChildren(el('div', { class: 'empty' }, 'Select a block in the chain to edit it.'));
@@ -936,6 +946,7 @@ async function refresh() {
   }
   renderChain();
   if (assignCtrl.isOpen) assignCtrl.refreshSoon();
+  else if (settingsCtrl.isOpen) settingsCtrl.refreshSoon();
   else if (!setlistMgr.isOpen && !S.browse && S.selected) select(S.selected);
 }
 let reselectTimer;
@@ -964,7 +975,12 @@ function onChange({ path, prop, value }) {
     if (/^(Module|ModeNew)\d+$/.test(prop)) return refreshSoon();
     return;
   }
-  if (path === '/Evil/Engine/Pedal1' || path === '/Evil/Engine/Pedal2' || path === '/Evil/Engine/MIDIOutCtrl' || path === '/Evil/Engine/Settings/Midi' || (path === '/Evil/Engine/Patch/Rig' && (prop === 'ExtAmp' || prop === 'MIDIOut'))) {
+  if (path.startsWith('/Evil/Engine/Settings/')) {
+    settingsCtrl.refreshSoon();
+    if (path === '/Evil/Engine/Settings/Midi') assignCtrl.refreshSoon();
+    return;
+  }
+  if (path === '/Evil/Engine/Pedal1' || path === '/Evil/Engine/Pedal2' || path === '/Evil/Engine/MIDIOutCtrl' || (path === '/Evil/Engine/Patch/Rig' && (prop === 'ExtAmp' || prop === 'MIDIOut'))) {
     assignCtrl.refreshSoon();
     return;
   }
@@ -1022,12 +1038,40 @@ const setlistMgr = createSetlistManager({
     else $('#editor').replaceChildren(el('div', { class: 'empty' }, 'Select a block in the chain to edit it.'));
   },
 });
+const settingsCtrl = createSettingsController({
+  container: $('#editor'),
+  toast: notify,
+  onClose: () => {
+    $('#settingsBtn').classList.remove('playing');
+    if (S.selected) select(S.selected);
+    else $('#editor').replaceChildren(el('div', { class: 'empty' }, 'Select a block in the chain to edit it.'));
+  },
+});
+$('#settingsBtn').addEventListener('click', () => {
+  if (settingsCtrl.isOpen) {
+    settingsCtrl.close();
+    $('#settingsBtn').classList.remove('playing');
+    if (S.selected) select(S.selected);
+    else $('#editor').replaceChildren(el('div', { class: 'empty' }, 'Select a block in the chain to edit it.'));
+  } else {
+    S.browse = null;
+    S.selected = null;
+    assignCtrl.close();
+    setlistMgr.close();
+    $('#assignBtn').classList.remove('playing');
+    renderChain();
+    $('#settingsBtn').classList.add('playing');
+    settingsCtrl.open();
+  }
+});
 $('#manageSetlists').addEventListener('click', () => {
   closeDrawer();
   S.browse = null;
   S.selected = null;
   assignCtrl.close();
+  settingsCtrl.close();
   $('#assignBtn').classList.remove('playing');
+  $('#settingsBtn').classList.remove('playing');
   renderChain();
   setlistMgr.open();
 });
@@ -1041,6 +1085,8 @@ $('#assignBtn').addEventListener('click', () => {
     S.browse = null;
     S.selected = null;
     setlistMgr.close();
+    settingsCtrl.close();
+    $('#settingsBtn').classList.remove('playing');
     renderChain();
     $('#assignBtn').classList.add('playing');
     assignCtrl.open();

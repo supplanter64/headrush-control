@@ -107,7 +107,23 @@ function createMockCoreUnit() {
     },
     '/Evil/Engine/Settings/Midi': {
       meta: { properties: { Channel: { type: 'integer', minimum: 0, maximum: 16, 'x-options': { strings: ['Omni', ...Array.from({ length: 16 }, (_, i) => String(i + 1))] } }, MIDIThrough: { type: 'boolean' }, MBCIn: { type: 'boolean' }, SendProgramChange: { type: 'boolean' }, ReceiveProgramChange: { type: 'boolean' } } },
-      value: { Channel: 0, MIDIThrough: false, MBCIn: false, SendProgramChange: false, ReceiveProgramChange: false },
+      value: { Channel: 0, MIDIThrough: false, MBCIn: false, SendProgramChange: false, ReceiveProgramChange: false, order: ['MIDIThrough', 'Channel'], labels: ['MIDI Thru', 'MIDI Channel'] },
+    },
+    '/Evil/Engine/Settings/Audio': {
+      meta: { properties: { PhantomPower: { type: 'boolean' }, GuitarOutXLR: { type: 'boolean' }, GuitarOutTFS: { type: 'boolean' }, MainOutLevel: { type: 'boolean', 'x-options': { strings: ['Line', 'Amp'] } } } },
+      value: { PhantomPower: false, GuitarOutXLR: true, GuitarOutTFS: true, MainOutLevel: false, order: ['PhantomPower', 'GuitarOutXLR', 'GuitarOutTFS', 'MainOutLevel'], labels: ['Mic +48V', 'Output|Guitar|XLR', 'Output|Guitar|1/4"', 'Output Levels|1/4" Level'] },
+    },
+    '/Evil/Engine/Settings/General': {
+      meta: { properties: { ConfirmDirtyFlag: { type: 'boolean' } } },
+      value: { ConfirmDirtyFlag: true, order: ['ConfirmDirtyFlag'], labels: ['Confirm Unsaved'] },
+    },
+    '/Evil/Engine/Settings/ExpressionPedal': {
+      meta: { properties: { PedalPolarity: { type: 'boolean', 'x-options': { strings: ['Normal', 'Reverse'] } } } },
+      value: { PedalPolarity: false, order: ['PedalPolarity'], labels: ['Pedal Polarity'] },
+    },
+    '/Evil/Engine/Settings/StorageInfo': {
+      meta: { properties: { UsedSpace: { type: 'number' }, UsedSpaceString: { type: 'string' } } },
+      value: { UsedSpace: 0.25, UsedSpaceString: '1.25 GB used of 5.00 GB' },
     },
   };
 
@@ -264,5 +280,15 @@ describe('Bridge server API & validation paths', () => {
     assert.equal(exp.status, 200);
     assert.equal(exp.json.format, 'headrush-rig-snapshot/v1');
     assert.equal((await api('/api/rig/import', { snapshot: { format: 'wrong' } })).status, 400);
+
+    const gs = await api('/api/settings');
+    assert.equal(gs.status, 200);
+    assert.equal(gs.json.storage.text, '1.25 GB used of 5.00 GB');
+    assert.ok(gs.json.sections.audio.controls.some((c) => c.key === 'GuitarOutXLR' && c.group === 'Output' && c.row === 'Guitar' && c.label === 'XLR'));
+    assert.equal((await api('/api/settings', { section: 'nope', props: { x: 1 } })).status, 400);
+    assert.equal((await api('/api/settings', { section: 'audio', props: { PhantomPower: 'yes' } })).status, 400);
+    const gsUp = await api('/api/settings', { section: 'audio', props: { PhantomPower: true } });
+    assert.equal(gsUp.status, 200);
+    assert.equal(gsUp.json.sections.audio.controls.find((c) => c.key === 'PhantomPower').value, true);
   });
 });

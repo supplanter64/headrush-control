@@ -991,6 +991,81 @@ async function updateDrums({ action, props }) {
   return drumsView();
 }
 
+// ---- Global Settings (Audio I/O, General, Expression Pedal, MIDI, Storage) --------------
+const SETTINGS_PATHS = {
+  audio: '/Evil/Engine/Settings/Audio',
+  general: '/Evil/Engine/Settings/General',
+  pedal: '/Evil/Engine/Settings/ExpressionPedal',
+  midi: '/Evil/Engine/Settings/Midi',
+};
+
+async function describeSettingsSection(id) {
+  const p = SETTINGS_PATHS[id];
+  const [m, v] = await Promise.all([hr.schema(p), hr.get(p)]);
+  const props = m.properties ?? {};
+  const order = Array.isArray(v.order) && v.order.length ? v.order : Object.keys(props);
+  const hasLabels = Array.isArray(v.labels) && v.labels.length === order.length;
+  const controls = [];
+  for (let i = 0; i < order.length; i++) {
+    const k = order[i];
+    if (hasLabels && !v.labels[i]) continue;
+    const pm = props[k];
+    if (!pm) continue;
+    const o = pm['x-options'] ?? {};
+    const rawLabel = (hasLabels ? v.labels[i] : k) || k;
+    const parts = rawLabel.split('|').map((s) => s.trim()).filter(Boolean);
+    const group = parts.length >= 2 ? parts[0] : 'General';
+    const row = parts.length === 3 ? parts[1] : null;
+    const label = parts[parts.length - 1] ?? k;
+    if (pm.type === 'boolean') {
+      controls.push({
+        key: k, group, row, label, kind: 'toggle', value: !!v[k],
+        states: Array.isArray(o.strings) && o.strings.length === 2 ? o.strings : null,
+      });
+    } else if (pm.type === 'integer' && Array.isArray(o.strings)) {
+      controls.push({
+        key: k, group, row, label, kind: 'choice', value: v[k], min: pm.minimum ?? 0, options: o.strings,
+      });
+    } else if (pm.type === 'integer') {
+      controls.push({
+        key: k, group, row, label, kind: 'int', value: v[k], min: pm.minimum ?? 0, max: pm.maximum ?? 100,
+      });
+    } else if (pm.type === 'number' && pm.minimum !== undefined) {
+      controls.push({
+        key: k, group, row, label, kind: 'number', value: v[k], min: pm.minimum, max: pm.maximum,
+        format: o.format ?? '%.1f', algo: o.normalizeAlgo ?? 0, def: o.default,
+      });
+    }
+  }
+  return { id, path: p, controls };
+}
+
+async function settingsView() {
+  const [audio, general, pedal, midi, storage, caps] = await Promise.all([
+    describeSettingsSection('audio'),
+    describeSettingsSection('general'),
+    describeSettingsSection('pedal'),
+    describeSettingsSection('midi'),
+    hr.get('/Evil/Engine/Settings/StorageInfo').catch(() => null),
+    capabilitiesView().catch(() => null),
+  ]);
+  return {
+    capabilities: caps,
+    storage: storage ? { used: storage.UsedSpace ?? 0, text: storage.UsedSpaceString ?? '' } : null,
+    sections: { audio, general, pedal, midi },
+  };
+}
+
+async function updateSettings({ section, props }) {
+  const p = SETTINGS_PATHS[section];
+  if (!p) throw Object.assign(new Error(`unknown settings section: ${section}`), { status: 400 });
+  if (!props || typeof props !== 'object' || !Object.keys(props).length) {
+    throw Object.assign(new Error('props object required'), { status: 400 });
+  }
+  await hr.setParams(p, props);
+  return settingsView();
+}
+
 // ---- External Amp Switching & MIDI Out --------------------------------------------------
 const MIDI_OUT = '/Evil/Engine/MIDIOutCtrl';
 const MIDI_SET = '/Evil/Engine/Settings/Midi';
@@ -1283,6 +1358,10 @@ http.createServer(async (req, res) => {
     if (url.pathname === '/api/midi') {
       if (req.method === 'POST') return json(res, 200, await updateMidi(await readBody(req)));
       return json(res, 200, await midiView());
+    }
+    if (url.pathname === '/api/settings') {
+      if (req.method === 'POST') return json(res, 200, await updateSettings(await readBody(req)));
+      return json(res, 200, await settingsView());
     }
     if (url.pathname === '/api/drums') {
       if (req.method === 'POST') return json(res, 200, await updateDrums(await readBody(req)));
