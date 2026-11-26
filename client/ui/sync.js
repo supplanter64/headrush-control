@@ -1,4 +1,4 @@
-// Batch Rig Compare & Sync view between two online HeadRush units (e.g. Core <-> Flex Prime).
+// Batch Rig & Resource Compare / Sync view between two online HeadRush units (e.g. Core <-> Flex Prime).
 const el = (tag, attrs = {}, ...kids) => {
   const n = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -23,18 +23,45 @@ const COLORS = [
 ];
 const colorHex = (i) => COLORS[i] ?? COLORS[0];
 
+const shQuote = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
+
+function buildUsbCopyScript(paths, srcName, dstName) {
+  const lines = [
+    `#!/usr/bin/env bash`,
+    `# Copy ${paths.length} missing resource file(s): ${srcName} -> ${dstName}`,
+    `# Adjust SRC and DST to your mounted USB Transfer volumes (e.g. /Volumes/HeadRush) or local backup folders.`,
+    `set -euo pipefail`,
+    `SRC="./HeadRush${srcName.replace(/\s+/g, '')}"`,
+    `DST="/Volumes/HeadRush"`,
+    ``,
+    ...paths.map((p) => {
+      const dir = p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '';
+      return `mkdir -p "$DST/"${shQuote(dir)} && cp -n "$SRC/"${shQuote(p)} "$DST/"${shQuote(p)}`;
+    }),
+    `echo "Done copying ${paths.length} resource file(s)."`,
+  ];
+  return lines.join('\n') + '\n';
+}
+
 export function createSyncController({ container, modal, toast, onDone, onClose }) {
   let open = false;
+  let mode = 'rigs'; // 'rigs' | 'files'
   let data = null;
+  let resData = null;
   let error = null;
+  let resError = null;
   let loading = false;
+  let resLoading = false;
   let copying = false;
-  let tab = 'onlyA'; // 'onlyA' | 'onlyB' | 'both'
+  let tab = 'onlyA';     // 'onlyA' | 'onlyB' | 'both'
+  let resTab = 'onlyA';  // 'onlyA' | 'onlyB' | 'both'
+  let resCat = 'ALL';    // 'ALL' | 'NAM' | 'IR' | 'SuperClones' | 'Clones' | 'Reverbs'
   let q = '';
+  let resQ = '';
   let selected = new Set();
   let lastSummary = null;
 
-  async function load() {
+  async function loadRigsCompare() {
     loading = true;
     error = null;
     render();
@@ -52,6 +79,32 @@ export function createSyncController({ container, modal, toast, onDone, onClose 
     }
   }
 
+  async function loadResourcesCompare() {
+    resLoading = true;
+    resError = null;
+    render();
+    try {
+      const r = await fetch('/api/units/resources');
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error ?? `resource scan failed (${r.status})`);
+      resData = j;
+    } catch (e) {
+      resError = e.message;
+    } finally {
+      resLoading = false;
+      if (open) render();
+    }
+  }
+
+  async function copyText(text, label) {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast?.(`Copied ${label} to clipboard`, true);
+    } catch {
+      toast?.('Clipboard copy unavailable in this browser context', false);
+    }
+  }
+
   async function copyBatch(rigIds, sourceUnit, targetUnit) {
     if (!rigIds.length || copying) return;
     const count = rigIds.length;
@@ -59,7 +112,7 @@ export function createSyncController({ container, modal, toast, onDone, onClose 
     const preview = names.slice(0, 4).join(', ') + (names.length > 4 ? ` + ${names.length - 4} more` : '');
     const c = await modal(
       `Copy ${count} rig${count === 1 ? '' : 's'} to ${targetUnit.shortName}?`,
-      `Copies ${preview} from ${sourceUnit.modelName} to ${targetUnit.modelName} and saves each as a new rig on ${targetUnit.shortName}. Existing rigs on ${targetUnit.shortName} are never overwritten.`,
+      `Copies ${preview} from ${sourceUnit.modelName} to ${targetUnit.modelName} and saves each as a new rig on ${targetUnit.shortName}. Existing rigs are never overwritten, and any missing .nam / .wav / .sc files on ${targetUnit.shortName} will be listed afterward.`,
       [
         { label: 'Cancel' },
         { label: `Copy ${count} rig${count === 1 ? '' : 's'}`, primary: true },
@@ -79,15 +132,18 @@ export function createSyncController({ container, modal, toast, onDone, onClose 
       lastSummary = res;
       const okN = res.copied?.length ?? 0;
       const errN = res.failed?.length ?? 0;
+      const missCount = new Set((res.copied ?? []).flatMap((r) => (r.missingResources ?? []).map((m) => m.filePath))).size;
       toast?.(
         errN
           ? `Copied ${okN} rig(s) to ${targetUnit.shortName}, ${errN} failed`
-          : `Copied ${okN} rig${okN === 1 ? '' : 's'} to ${targetUnit.shortName}`,
+          : missCount
+            ? `Copied ${okN} rig(s) to ${targetUnit.shortName} — ${missCount} missing file(s) noted below`
+            : `Copied ${okN} rig${okN === 1 ? '' : 's'} to ${targetUnit.shortName}`,
         errN === 0,
       );
       selected.clear();
       onDone?.();
-      await load();
+      await loadRigsCompare();
     } catch (e) {
       toast?.(e.message, false);
     } finally {
@@ -96,18 +152,7 @@ export function createSyncController({ container, modal, toast, onDone, onClose 
     }
   }
 
-  function render() {
-    if (!open) return;
-    const head = el('div', { class: 'assign-head' },
-      el('div', {},
-        el('h2', {}, 'Unit Rig Compare & Sync'),
-        el('div', { class: 'sub' }, data
-          ? `${data.unitA.modelName} (${data.unitA.rigCount} rigs)  ↔  ${data.unitB.modelName} (${data.unitB.rigCount} rigs)`
-          : 'Compare rigs across two online HeadRush units')),
-      el('div', { class: 'spacer' }),
-      el('button', { class: 'ghost', disabled: loading || copying ? '' : undefined, onclick: load }, loading ? 'Refreshing…' : 'Refresh'),
-      el('button', { class: 'ghost', disabled: copying ? '' : undefined, onclick: () => { open = false; onClose?.(); } }, 'Close'));
-
+  function renderRigsMode(head) {
     if (loading && !data) {
       container.replaceChildren(head, el('div', { class: 'empty' }, 'Reading rig lists from both units…'));
       return;
@@ -119,13 +164,6 @@ export function createSyncController({ container, modal, toast, onDone, onClose 
     if (!data) return;
 
     const { unitA, unitB, onlyA, onlyB, both } = data;
-    const query = q.trim().toLowerCase();
-    const filterList = (list) => list.filter((r) => !query || r.name.toLowerCase().includes(query));
-
-    const fOnlyA = filterList(onlyA);
-    const fOnlyB = filterList(onlyB);
-    const fBoth = filterList(both);
-
     const tabs = el('div', { class: 'seg sync-tabs' },
       el('button', { class: tab === 'onlyA' ? 'active' : '', onclick: () => { tab = 'onlyA'; selected.clear(); render(); } }, `Only on ${unitA.shortName} (${onlyA.length})`),
       el('button', { class: tab === 'onlyB' ? 'active' : '', onclick: () => { tab = 'onlyB'; selected.clear(); render(); } }, `Only on ${unitB.shortName} (${onlyB.length})`),
@@ -145,12 +183,22 @@ export function createSyncController({ container, modal, toast, onDone, onClose 
     let summaryBanner = null;
     if (lastSummary) {
       const skippedCount = (lastSummary.copied ?? []).reduce((n, r) => n + (r.skipped?.length ?? 0), 0);
+      const missingPaths = [...new Set((lastSummary.copied ?? []).flatMap((r) => (r.missingResources ?? []).map((m) => m.filePath)))];
       const errText = lastSummary.failed?.length
         ? ` · ${lastSummary.failed.length} failed (${lastSummary.failed.map((f) => `${f.name || f.id}: ${f.error}`).join('; ')})`
         : '';
       const skipText = skippedCount ? ` · ${skippedCount} incompatible block(s) skipped safely` : '';
-      summaryBanner = el('div', { class: lastSummary.failed?.length ? 'pop-err' : 'api-ok-banner' },
-        `Synced ${lastSummary.copied?.length ?? 0} rig(s) from ${lastSummary.sourceModel} → ${lastSummary.targetModel}${skipText}${errText}.`);
+      summaryBanner = el('div', { class: lastSummary.failed?.length || missingPaths.length ? 'sync-missing-box' : 'api-ok-banner' },
+        el('div', {}, `Synced ${lastSummary.copied?.length ?? 0} rig(s) from ${lastSummary.sourceModel} → ${lastSummary.targetModel}${skipText}${errText}.`),
+        missingPaths.length ? el('div', { class: 'pop-note' },
+          `${missingPaths.length} required resource file(s) are missing on ${lastSummary.targetModel} (transfer via USB Transfer Mode, Dropbox, or TONE3000):`) : null,
+        missingPaths.length ? el('pre', { class: 'sync-code' }, missingPaths.join('\n')) : null,
+        missingPaths.length ? el('div', { class: 'chip-row' },
+          el('button', { class: 'chip', onclick: () => copyText(missingPaths.join('\n'), 'missing file paths') }, 'Copy missing file paths'),
+          el('button', {
+            class: 'chip',
+            onclick: () => copyText(buildUsbCopyScript(missingPaths, lastSummary.sourceModel.replace(/^HeadRush\s+/, ''), lastSummary.targetModel.replace(/^HeadRush\s+/, '')), 'macOS USB copy script'),
+          }, 'Copy macOS USB copy script')) : null);
     }
 
     const listWrap = el('div', { class: 'sync-body' });
@@ -191,7 +239,7 @@ export function createSyncController({ container, modal, toast, onDone, onClose 
           onclick: () => copyBatch(Array.from(selected), src, dst),
         }, copying ? 'Copying rigs…' : `Copy ${selected.size || ''} selected → ${dst.shortName}`),
         !dst.hasVocals && src.hasVocals
-          ? el('span', { class: 'pop-hint' }, `Note: vocal blocks/routings from ${src.shortName} are safely skipped/adapted on ${dst.shortName}.`)
+          ? el('span', { class: 'pop-hint' }, `Note: vocal blocks/routings from ${src.shortName} are safely adapted on ${dst.shortName}.`)
           : null);
 
       listWrap.replaceChildren(
@@ -225,9 +273,115 @@ export function createSyncController({ container, modal, toast, onDone, onClose 
     container.replaceChildren(...[head, toolbar, summaryBanner, listWrap].filter(Boolean));
   }
 
+  function renderFilesMode(head) {
+    if (resLoading && !resData) {
+      container.replaceChildren(head, el('div', { class: 'empty' }, 'Scanning NAM, IR, SuperClones, Amp Clones & Reverbs on both units…'));
+      return;
+    }
+    if (resError) {
+      container.replaceChildren(head, el('div', { class: 'pop-err' }, resError));
+      return;
+    }
+    if (!resData) return;
+
+    const { unitA, unitB, roots, onlyA, onlyB, both } = resData;
+    const tabs = el('div', { class: 'seg sync-tabs' },
+      el('button', { class: resTab === 'onlyA' ? 'active' : '', onclick: () => { resTab = 'onlyA'; render(); } }, `Only on ${unitA.shortName} (${onlyA.length})`),
+      el('button', { class: resTab === 'onlyB' ? 'active' : '', onclick: () => { resTab = 'onlyB'; render(); } }, `Only on ${unitB.shortName} (${onlyB.length})`),
+      el('button', { class: resTab === 'both' ? 'active' : '', onclick: () => { resTab = 'both'; render(); } }, `On both (${both.length})`));
+
+    const searchInput = el('input', {
+      type: 'search',
+      class: 'sl-search sync-search',
+      placeholder: 'Filter files (.nam, .wav, .sc)…',
+      autocomplete: 'off',
+    });
+    searchInput.value = resQ;
+    searchInput.addEventListener('input', () => { resQ = searchInput.value; renderResList(); });
+
+    const catChips = el('div', { class: 'chip-row' },
+      ...[{ short: 'ALL', label: 'All types' }, ...roots].map((rt) => el('button', {
+        class: `chip ${resCat === rt.short ? 'active' : ''}`,
+        onclick: () => { resCat = rt.short; render(); },
+      }, rt.short === 'ALL' ? 'All types' : rt.short)));
+
+    const note = el('div', { class: 'pop-note' },
+      'HeadRush’s web API only lists user files (no upload/download). Use this diff to see exactly which .nam, .wav, .sc, and clone files to copy via USB Transfer Mode, Dropbox, or TONE3000.');
+
+    const listWrap = el('div', { class: 'sync-body' });
+
+    function renderResList() {
+      const ql = resQ.trim().toLowerCase();
+      const base = resTab === 'onlyA' ? onlyA : resTab === 'onlyB' ? onlyB : both;
+      const rows = base.filter((f) => (resCat === 'ALL' || f.short === resCat) && (!ql || f.path.toLowerCase().includes(ql)));
+      const src = resTab === 'onlyB' ? unitB : unitA;
+      const dst = resTab === 'onlyB' ? unitA : unitB;
+      const paths = rows.map((r) => r.path);
+
+      const actionBar = resTab !== 'both' ? el('div', { class: 'sync-batch-bar' },
+        el('button', {
+          class: 'chip',
+          disabled: !paths.length ? '' : undefined,
+          onclick: () => copyText(paths.join('\n'), `${paths.length} missing file paths`),
+        }, `Copy file list (${paths.length})`),
+        el('button', {
+          class: 'chip',
+          disabled: !paths.length ? '' : undefined,
+          onclick: () => copyText(buildUsbCopyScript(paths, src.shortName, dst.shortName), `macOS USB script (${paths.length} files)`),
+        }, `Copy macOS USB sync script (${src.shortName} → ${dst.shortName})`)) : null;
+
+      listWrap.replaceChildren(...[
+        actionBar,
+        rows.length
+          ? el('div', { class: 'sync-list' }, ...rows.map((f) => el('div', { class: 'sync-row' },
+            el('span', { class: 'pill' }, f.short),
+            el('span', { class: 'sync-name sync-path', title: f.path }, f.path),
+            resTab === 'both' ? el('span', { class: 'pill ok' }, 'In sync') : null)))
+          : el('div', { class: 'empty' }, ql || resCat !== 'ALL' ? 'No matching files.' : 'No differences found!'),
+      ].filter(Boolean));
+    }
+
+    renderResList();
+    container.replaceChildren(head, el('div', { class: 'sync-toolbar' }, tabs, searchInput), catChips, note, listWrap);
+  }
+
+  function render() {
+    if (!open) return;
+    const subtitle = mode === 'rigs'
+      ? (data ? `${data.unitA.modelName} (${data.unitA.rigCount} rigs)  ↔  ${data.unitB.modelName} (${data.unitB.rigCount} rigs)` : 'Compare rigs across two online HeadRush units')
+      : (resData ? `${resData.unitA.modelName} (${resData.unitA.fileCount} files)  ↔  ${resData.unitB.modelName} (${resData.unitB.fileCount} files)` : 'Compare NAM, IR, SuperClones, Amp Clones & Reverbs');
+
+    const modeSeg = el('div', { class: 'seg' },
+      el('button', {
+        class: mode === 'rigs' ? 'active' : '',
+        onclick: () => { mode = 'rigs'; render(); if (!data && !loading) loadRigsCompare(); },
+      }, 'Rigs'),
+      el('button', {
+        class: mode === 'files' ? 'active' : '',
+        onclick: () => { mode = 'files'; render(); if (!resData && !resLoading) loadResourcesCompare(); },
+      }, 'Files (NAM / IR / Clones)'));
+
+    const busy = loading || resLoading || copying;
+    const head = el('div', { class: 'assign-head' },
+      el('div', {},
+        el('h2', {}, 'Unit Compare & Sync'),
+        el('div', { class: 'sub' }, subtitle)),
+      modeSeg,
+      el('div', { class: 'spacer' }),
+      el('button', {
+        class: 'ghost',
+        disabled: busy ? '' : undefined,
+        onclick: () => (mode === 'rigs' ? loadRigsCompare() : loadResourcesCompare()),
+      }, busy ? 'Scanning…' : 'Refresh'),
+      el('button', { class: 'ghost', disabled: copying ? '' : undefined, onclick: () => { open = false; onClose?.(); } }, 'Close'));
+
+    if (mode === 'rigs') renderRigsMode(head);
+    else renderFilesMode(head);
+  }
+
   return {
     get isOpen() { return open; },
-    open() { open = true; load(); },
+    open() { open = true; mode = 'rigs'; loadRigsCompare(); },
     close() { open = false; },
   };
 }

@@ -463,6 +463,59 @@ async function setRigColor(color) {
 }
 
 // ---- Rig Snapshot Export / Import & Unit Backup -----------------------------------------
+const RESOURCE_ROOTS = [
+  { root: 'Neural Amp Modeler', fileType: 9, label: 'NAM (.nam)', short: 'NAM' },
+  { root: 'Impulse Responses', fileType: 2, label: 'Impulse Responses (.wav)', short: 'IR' },
+  { root: 'SuperClones', fileType: 8, label: 'SuperClones (.sc)', short: 'SuperClones' },
+  { root: 'Amp Clones', fileType: 7, label: 'Amp & Pedal Clones', short: 'Clones' },
+  { root: 'Reverbs', fileType: 12, label: 'Reverbs (C-Verb)', short: 'Reverbs' },
+];
+
+async function extractBlockResources(client, activeSlots) {
+  const resources = [];
+  await Promise.all(activeSlots.map(async (s) => {
+    const [meta, vals] = await Promise.all([
+      client.schema(s.path).catch(() => null),
+      client.get(s.path).catch(() => null),
+    ]);
+    if (!meta?.properties || !vals) return;
+    for (const [key, pm] of Object.entries(meta.properties)) {
+      const o = pm?.['x-options'];
+      if (pm?.type !== 'string' || o?.fileType === undefined || !o?.startPath) continue;
+      const raw = String(vals[key] ?? '').replace(/^\/+/, '').trim();
+      if (!raw) continue;
+      resources.push({ block: s.name, key, fileType: o.fileType, startPath: o.startPath, filePath: raw });
+    }
+  }));
+  resources.sort((a, b) => a.block.localeCompare(b.block) || a.key.localeCompare(b.key));
+  return resources;
+}
+
+async function checkMissingResources(client, resources = [], lsCache = new Map()) {
+  if (!Array.isArray(resources) || !resources.length) return [];
+  const missing = [];
+  for (const res of resources) {
+    const clean = String(res?.filePath ?? '').replace(/^\/+/, '').trim();
+    if (!clean || !clean.includes('/')) continue;
+    const slash = clean.lastIndexOf('/');
+    const dir = clean.slice(0, slash);
+    const file = clean.slice(slash + 1);
+    const ft = Number(res.fileType);
+    if (!Number.isInteger(ft)) continue;
+    const cacheKey = `${dir}\0${ft}`;
+    let files = lsCache.get(cacheKey);
+    if (!files) {
+      files = await client.call('/Evil/API/FileAccess', 'ls', [dir, ft]).catch(() => []);
+      if (!Array.isArray(files)) files = [];
+      lsCache.set(cacheKey, files);
+    }
+    if (!files.includes(file)) {
+      missing.push({ block: res.block, key: res.key, fileType: ft, startPath: res.startPath, filePath: clean });
+    }
+  }
+  return missing;
+}
+
 async function exportRigSnapshot(client = hr) {
   const [r, ch, tempo, chain, fs, p1, p2] = await Promise.all([
     client.get(RIGS),
@@ -476,9 +529,10 @@ async function exportRigSnapshot(client = hr) {
   const ioNames = ['Input', 'Output', 'Mix'];
   const activeSlots = chain.filter((s) => s.path);
   const blockNames = [...ioNames, ...activeSlots.map((s) => s.name)];
-  const [serialized, slotOn] = await Promise.all([
+  const [serialized, slotOn, resources] = await Promise.all([
     Promise.all(blockNames.map(async (name) => [name, await client.call(BLOCKS, 'serializeBlock', [name, 0]).catch(() => null)])),
     Promise.all(activeSlots.map(async (s) => [s.slot, !!(await client.get(s.path).catch(() => ({}))).On])),
+    extractBlockResources(client, activeSlots),
   ]);
   const onBySlot = new Map(slotOn);
   return {
@@ -494,11 +548,12 @@ async function exportRigSnapshot(client = hr) {
     },
     chain: chain.map((s) => ({ slot: s.slot, name: s.path ? s.name : null, on: s.path ? !!onBySlot.get(s.slot) : false })),
     blocks: Object.fromEntries(serialized.filter(([, v]) => typeof v === 'string' && v)),
+    resources,
     hardware: { footswitch: fs, pedal1: p1, pedal2: p2 },
   };
 }
 
-async function importRigSnapshot(snap, { client = hr, allowSkipUnsupported = false, record = true } = {}) {
+async function importRigSnapshot(snap, { client = hr, allowSkipUnsupported = false, record = true, lsCache = new Map() } = {}) {
   if (!snap || snap.format !== 'headrush-rig-snapshot/v1' || !Array.isArray(snap.chain)) {
     throw Object.assign(new Error('invalid rig snapshot file (expected headrush-rig-snapshot/v1)'), { status: 400 });
   }
@@ -561,6 +616,10 @@ async function importRigSnapshot(snap, { client = hr, allowSkipUnsupported = fal
   if (Number.isInteger(snap.rig?.color) && snap.rig.color >= 1 && snap.rig.color <= 13) {
     await client.setParams(RIGS, { loadedColor: snap.rig.color }).catch(() => {});
   }
+  const activeNames = new Set(desired.filter((d) => d.name).map((d) => d.name));
+  const checkableResources = (snap.resources ?? []).filter((r) => activeNames.has(r.block));
+  const missingResources = await checkMissingResources(client, checkableResources, lsCache);
+
   if (client === hr) {
     setEdited(true);
     if (record && beforeSnap) {
@@ -579,6 +638,7 @@ async function importRigSnapshot(snap, { client = hr, allowSkipUnsupported = fal
     blocks: desired.filter((d) => d.name).length,
     skipped,
     warnings,
+    missingResources,
   };
 }
 
@@ -694,6 +754,7 @@ async function syncRigsBetweenUnits({ sourceHost, targetHost, rigIds, saveOnTarg
 
   const copied = [];
   const failed = [];
+  const dstLsCache = new Map();
   try {
     for (const rid of rigIds) {
       const rigName = srcNameById.get(rid);
@@ -708,7 +769,7 @@ async function syncRigsBetweenUnits({ sourceHost, targetHost, rigIds, saveOnTarg
           if (!loaded) throw new Error('timed out loading rig on source unit (check for unsaved changes dialog)');
         }
         const snap = await exportRigSnapshot(src);
-        const imp = await importRigSnapshot(snap, { client: dst, allowSkipUnsupported: true, record: false });
+        const imp = await importRigSnapshot(snap, { client: dst, allowSkipUnsupported: true, record: false, lsCache: dstLsCache });
         let savedName = null;
         if (saveOnTarget) {
           const base = cleanName(rigName) || 'Synced Rig';
@@ -729,6 +790,7 @@ async function syncRigsBetweenUnits({ sourceHost, targetHost, rigIds, saveOnTarg
           blocks: imp.blocks,
           skipped: imp.skipped,
           warnings: imp.warnings,
+          missingResources: imp.missingResources ?? [],
         });
       } catch (e) {
         failed.push({ id: rid, name: rigName, error: e.message });
@@ -750,6 +812,77 @@ async function syncRigsBetweenUnits({ sourceHost, targetHost, rigIds, saveOnTarg
     copied,
     failed,
   };
+}
+
+async function walkResourceRoot(client, { root, fileType, short }, { maxDepth = 6, maxDirs = 150 } = {}) {
+  const results = [];
+  const queue = [{ dir: root, depth: 0 }];
+  let visited = 0;
+  while (queue.length && visited < maxDirs) {
+    const batch = queue.splice(0, 6);
+    await Promise.all(batch.map(async ({ dir, depth }) => {
+      visited++;
+      const [folders, files] = await Promise.all([
+        depth < maxDepth ? client.call('/Evil/API/FileAccess', 'ls', [dir, 0]).catch(() => []) : Promise.resolve([]),
+        client.call('/Evil/API/FileAccess', 'ls', [dir, fileType]).catch(() => []),
+      ]);
+      for (const f of Array.isArray(files) ? files : []) {
+        results.push({ path: `${dir}/${f}`, root, short });
+      }
+      for (const sub of Array.isArray(folders) ? folders : []) {
+        if (sub && !sub.startsWith('.')) queue.push({ dir: `${dir}/${sub}`, depth: depth + 1 });
+      }
+    }));
+  }
+  return results;
+}
+
+async function readUnitResources(rawHost) {
+  const host = sanitizeHost(rawHost);
+  if (!host) throw Object.assign(new Error('unit host required'), { status: 400 });
+  const c = new HeadRush({ host });
+  await c.resolveHost();
+  const [r, perRoot] = await Promise.all([
+    c.get(RIGS),
+    Promise.all(RESOURCE_ROOTS.map((rt) => walkResourceRoot(c, rt))),
+  ]);
+  const files = perRoot.flat().sort((a, b) => a.path.localeCompare(b.path));
+  return {
+    host,
+    resolvedHost: c.host,
+    product: r.product ?? null,
+    modelName: PRODUCT_NAMES[r.product] ?? r.product ?? host,
+    shortName: PRODUCT_SHORT_NAMES[r.product] ?? host.replace(/\.local$/, ''),
+    fileCount: files.length,
+    files,
+  };
+}
+
+async function compareUnitResourcesView(hostA, hostB) {
+  let a = hostA ? sanitizeHost(hostA) : '';
+  let b = hostB ? sanitizeHost(hostB) : '';
+  if (!a || !b) {
+    const units = discoveredUnits.length >= 2 ? discoveredUnits : await refreshDiscoveredUnits();
+    if (units.length < 2) {
+      throw Object.assign(new Error('At least two HeadRush units must be online on your Wi-Fi to compare resources'), { status: 400 });
+    }
+    a = a || (units[0].hostName || units[0].host);
+    b = b || (units[1].hostName || units[1].host);
+  }
+  if (a === b) throw Object.assign(new Error('Choose two different HeadRush units to compare'), { status: 400 });
+  const [resA, resB] = await Promise.all([readUnitResources(a), readUnitResources(b)]);
+  const mapA = new Map(resA.files.map((f) => [f.path, f]));
+  const mapB = new Map(resB.files.map((f) => [f.path, f]));
+  const onlyA = [], onlyB = [], both = [];
+  for (const [p, f] of mapA) {
+    if (mapB.has(p)) both.push(f);
+    else onlyA.push(f);
+  }
+  for (const [p, f] of mapB) {
+    if (!mapA.has(p)) onlyB.push(f);
+  }
+  const summary = ({ files: _f, ...rest }) => rest;
+  return { unitA: summary(resA), unitB: summary(resB), roots: RESOURCE_ROOTS, onlyA, onlyB, both };
 }
 
 async function fullUnitBackup() {
@@ -1804,6 +1937,9 @@ http.createServer(async (req, res) => {
     }
     if (url.pathname === '/api/units/compare') {
       return json(res, 200, await compareUnitsView(url.searchParams.get('a'), url.searchParams.get('b')));
+    }
+    if (url.pathname === '/api/units/resources') {
+      return json(res, 200, await compareUnitResourcesView(url.searchParams.get('a'), url.searchParams.get('b')));
     }
     if (url.pathname === '/api/units/sync' && req.method === 'POST') {
       return json(res, 200, await syncRigsBetweenUnits(await readBody(req)));

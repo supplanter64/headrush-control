@@ -1083,6 +1083,21 @@ function downloadFile(url) {
   a.remove();
 }
 
+async function showMissingResourcesModal(rigName, targetLabel, missing) {
+  if (!missing?.length) return;
+  const listText = missing.map((m) => `${m.block}: ${m.filePath}`).join('\n');
+  const pathsOnly = [...new Set(missing.map((m) => m.filePath))].join('\n');
+  const c = await modal(
+    `Missing files on ${targetLabel}`,
+    `“${rigName}” references ${missing.length} resource file${missing.length === 1 ? '' : 's'} not found on ${targetLabel}. HeadRush’s web API cannot upload binary files, so transfer these via USB Transfer Mode, Dropbox, or TONE3000:\n\n${listText}`,
+    [
+      { label: 'Copy file paths', run: async () => { await navigator.clipboard?.writeText(pathsOnly); } },
+      { label: 'OK', primary: true },
+    ],
+  );
+  if (c === 'Copy file paths') toast2('Copied missing resource paths to clipboard');
+}
+
 async function handleImportRigFile(file) {
   if (!file) return;
   let snapshot;
@@ -1091,15 +1106,19 @@ async function handleImportRigFile(file) {
   if (snapshot?.format !== 'headrush-rig-snapshot/v1') {
     return toast('Unsupported file format (expected a .hr-rig.json snapshot exported by HeadRush Control)');
   }
+  let res = null;
   const c = await modal(`Import “${snapshot.rig?.name ?? file.name}”?`,
     'Loads the snapshot’s routing, blocks, parameters, and tempo into the current live edit buffer. Nothing is saved until you click Save or Save as….',
     [{ label: 'Cancel' }, {
       label: 'Import into buffer', primary: true,
-      run: () => post('/api/rig/import', { snapshot }),
+      run: async () => { res = await post('/api/rig/import', { snapshot }); },
     }]);
   if (c === 'Import into buffer') {
     toast2(`Imported “${snapshot.rig?.name ?? file.name}” — click Save or Save as… to keep it`);
     refresh();
+    if (res?.missingResources?.length) {
+      await showMissingResourcesModal(snapshot.rig?.name ?? file.name, S.state?.capabilities?.modelName || 'this unit', res.missingResources);
+    }
   }
 }
 
@@ -1150,6 +1169,9 @@ async function transferRigModal() {
   if (c !== 'Cancel' && result) {
     const extra = result.skipped?.length ? ` (skipped unsupported: ${result.skipped.join(', ')})` : '';
     toast2(`Copied “${result.name}” (${result.blocks} blocks) to ${result.targetModel}${extra}`);
+    if (result.missingResources?.length) {
+      await showMissingResourcesModal(result.name, result.targetModel, result.missingResources);
+    }
   }
 }
 

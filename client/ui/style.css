@@ -539,6 +539,16 @@ html[data-controls="sliders"] .toggle button { background: var(--panel); }
 }
 .sync-row.selected { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--panel-2)); }
 .sync-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sync-path { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.sync-missing-box {
+  background: rgba(242, 184, 75, .1); border: 1px solid rgba(242, 184, 75, .45); border-radius: 10px;
+  padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; font-size: 13px;
+}
+.sync-code {
+  margin: 0; padding: 8px 10px; border-radius: 7px; background: var(--panel); border: 1px solid var(--line);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--text);
+  max-height: 150px; overflow: auto; white-space: pre-wrap; word-break: break-all;
+}
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .modal-actions button {
   border: 1px solid var(--line); background: var(--panel-2); color: var(--text); border-radius: 8px; padding: 8px 14px; font-size: 14px; cursor: pointer;
