@@ -397,4 +397,43 @@ describe('Bridge server API & validation paths', () => {
       await new Promise((r) => destServer.close(r));
     }
   });
+
+  it('supports coalesced Undo/Redo, multi-step history jump, and hardware assignment undo', async () => {
+    const startH = await api('/api/history');
+    assert.equal(startH.status, 200);
+    const baseCount = startH.json.cursor;
+
+    // Two rapid edits to the same parameter should coalesce into a single history step
+    const origDrive = mock.objects['/Evil/Engine/Patch/Anxiety_OD'].value.Drive;
+    await api('/api/set', { path: '/Evil/Engine/Patch/Anxiety_OD', props: { Drive: 0.25 } });
+    await api('/api/set', { path: '/Evil/Engine/Patch/Anxiety_OD', props: { Drive: 0.9 } });
+    const h1 = await api('/api/history');
+    assert.equal(h1.json.cursor, baseCount + 1);
+    assert.equal(mock.objects['/Evil/Engine/Patch/Anxiety_OD'].value.Drive, 0.9);
+
+    // Hardware assignment edit (FS 1 label) creates a second distinct step
+    await api('/api/assign/footswitch', { n: 1, props: { UserFootSwitchText1: 'Solo Boost' } });
+    const h2 = await api('/api/history');
+    assert.equal(h2.json.cursor, baseCount + 2);
+    assert.equal(mock.objects['/Evil/Engine/FootSwitch'].value.UserFootSwitchText1, 'Solo Boost');
+
+    // Undo FS label edit
+    const u1 = await api('/api/history/undo', {});
+    assert.equal(u1.status, 200);
+    assert.equal(u1.json.direction, 'undo');
+    assert.equal(mock.objects['/Evil/Engine/FootSwitch'].value.UserFootSwitchText1, '');
+
+    // Undo coalesced Drive edit -> restores original pre-drag value directly!
+    const u2 = await api('/api/history/undo', {});
+    assert.equal(u2.status, 200);
+    assert.equal(mock.objects['/Evil/Engine/Patch/Anxiety_OD'].value.Drive, origDrive);
+
+    // Jump forward 2 steps at once back to both edits applied
+    const j = await api('/api/history/jump', { index: baseCount + 2 });
+    assert.equal(j.status, 200);
+    assert.equal(j.json.direction, 'redo');
+    assert.equal(j.json.applied, 2);
+    assert.equal(mock.objects['/Evil/Engine/Patch/Anxiety_OD'].value.Drive, 0.9);
+    assert.equal(mock.objects['/Evil/Engine/FootSwitch'].value.UserFootSwitchText1, 'Solo Boost');
+  });
 });

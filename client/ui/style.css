@@ -483,13 +483,40 @@ html[data-controls="sliders"] .toggle button { background: var(--panel); }
 .modal-box input[hidden], .modal-error[hidden] { display: none; }
 .modal-box .modal-error { color: #ff9b94; margin: -6px 0 14px; }
 .modal-actions button.primary { border-color: var(--accent); background: var(--accent-dim); }
-.save { display: flex; gap: 6px; margin-left: 6px; }
+.save { display: flex; align-items: center; gap: 6px; margin-left: 6px; }
 .save > button, .save > .pop-wrap > button {
   border: 1px solid var(--line); background: var(--panel-2); color: var(--text); border-radius: 8px;
   padding: 7px 12px; font-size: 13px; cursor: pointer;
 }
 .save > button:hover, .save > .pop-wrap > button:hover { border-color: #444a52; }
 .save > button:disabled, .save > .pop-wrap > button:disabled { opacity: .4; cursor: default; }
+
+/* ---- Undo / Redo & History Popover ---- */
+.undo-group {
+  display: inline-flex; align-items: center; background: var(--panel-2); border: 1px solid var(--line);
+  border-radius: 8px; padding: 1px; gap: 1px;
+}
+.undo-group button {
+  border: 0; background: none; color: var(--text); border-radius: 6px; padding: 6px 8px;
+  font-size: 14px; line-height: 1; cursor: pointer; min-width: 28px;
+}
+.undo-group button:hover:not(:disabled) { background: #2a2e35; }
+.undo-group button:disabled { opacity: .35; cursor: default; }
+.undo-group #historyBtn { font-size: 11px; padding: 6px 6px; min-width: 22px; color: var(--muted); }
+.undo-group #historyBtn.has-items { color: var(--accent); }
+.history-pop { width: min(330px, 92vw); display: flex; flex-direction: column; gap: 10px; }
+.hist-list { display: flex; flex-direction: column; gap: 3px; max-height: 290px; overflow-y: auto; }
+.hist-row {
+  display: flex; align-items: center; gap: 8px; width: 100%; text-align: left;
+  background: var(--panel-2); border: 1px solid transparent; border-radius: 7px;
+  padding: 7px 9px; color: var(--text); font-size: 12px; cursor: pointer;
+}
+.hist-row:hover:not(:disabled) { border-color: #444a52; }
+.hist-row.current { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--panel-2)); cursor: default; }
+.hist-row.undone { opacity: .55; }
+.hist-dot { width: 12px; text-align: center; color: var(--accent); flex: none; }
+.hist-row.undone .hist-dot { color: var(--muted); }
+.hist-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .modal-actions button {
   border: 1px solid var(--line); background: var(--panel-2); color: var(--text); border-radius: 8px; padding: 8px 14px; font-size: 14px; cursor: pointer;
@@ -799,6 +826,7 @@ html[data-controls="sliders"] .toggle button { background: var(--panel); }
   .rig-pick { padding: 3px 6px; }
   .rig h1 { font-size: 18px; }
   .save { margin-left: 0; flex: 1 1 100%; }
+  .save > .undo-group { flex: none; }
   .save > button { flex: 1; padding: 8px 10px; }
   .save > .pop-wrap { flex: none; }
   .save > .pop-wrap > .icon-btn { width: 40px; padding: 8px 0; text-align: center; }

@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { HeadRush } from './hrclient.mjs';
 import { qrTerminal } from './ui/qr.js';
 import { extractSchema, diffSchemas } from '../scripts/api-snapshot.mjs';
+import { UndoHistory } from './history.mjs';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const BIND = process.env.BIND ?? '0.0.0.0'; // set BIND=127.0.0.1 for localhost-only
@@ -67,9 +68,79 @@ const broadcast = (event, data) => {
 // bridge keeps its own flag: set on any write from the UI, cleared when a different rig loads.
 let edited = false;
 const setEdited = (v) => { if (edited !== v) { edited = v; broadcast('edited', { edited }); } };
+const history = new UndoHistory({ maxEntries: 50, coalesceMs: 1500 });
+const broadcastHistory = () => broadcast('history', history.summary());
+const recordHistory = (entry) => { history.record(entry); broadcastHistory(); };
+const clearHistory = () => { history.clear(); broadcastHistory(); };
+let historyBusy = false;
+
+const prettyPathLabel = (p) => {
+  if (p === '/Evil/Engine/Tempo') return 'Tempo';
+  if (p.startsWith('/Evil/Engine/Patch/')) return p.slice('/Evil/Engine/Patch/'.length).replace(/_/g, ' ');
+  return p.split('/').pop() || p;
+};
+
+async function applyHistoryEntry(entry, dir) {
+  if (entry.kind === 'props') {
+    const state = dir === 'undo' ? entry.before : entry.after;
+    if (state.typed && Object.keys(state.typed).length) {
+      await hr.setParams(state.path, state.typed, { real: !!state.real });
+    }
+    if (state.raw && Object.keys(state.raw).length) {
+      await hr.set(state.path, state.raw);
+    }
+    return;
+  }
+  if (entry.kind === 'block') {
+    const ser = dir === 'undo' ? entry.before : entry.after;
+    if (typeof ser === 'string' && ser) {
+      await hr.call(BLOCKS, 'deserializeBlock', [entry.name, 0, ser]);
+    }
+    return;
+  }
+  if (entry.kind === 'fsMove') {
+    const { from, to } = entry.after;
+    const [a, b] = dir === 'undo' ? [to, from] : [from, to];
+    await hr.call(FS, 'moveAssignment', [a - 1, b - 1]);
+    await new Promise((r) => setTimeout(r, 150));
+    return;
+  }
+  if (entry.kind === 'snapshot') {
+    const snap = dir === 'undo' ? entry.before : entry.after;
+    await importRigSnapshot(snap, { allowSkipUnsupported: true, record: false });
+  }
+}
+
+async function jumpHistory(targetCursor) {
+  if (historyBusy) throw Object.assign(new Error('undo/redo already in progress'), { status: 409 });
+  const plan = history.planJump(targetCursor);
+  if (plan.direction === 'none') {
+    return { ok: true, direction: 'none', applied: 0, label: null, history: history.summary() };
+  }
+  historyBusy = true;
+  try {
+    for (const step of plan.steps) {
+      await applyHistoryEntry(step, plan.direction);
+    }
+    history.commitJump(plan.target);
+    setEdited(!history.isAtSaved());
+    broadcastHistory();
+    broadcast('structure', { notification: 'historyJump', direction: plan.direction });
+    const last = plan.steps[plan.steps.length - 1];
+    return {
+      ok: true,
+      direction: plan.direction,
+      applied: plan.steps.length,
+      label: last?.label ?? null,
+      history: history.summary(),
+    };
+  } finally {
+    historyBusy = false;
+  }
+}
 
 hr.on('change', (c) => {
-  if (c.path === '/Evil/API/Rigs' && c.prop === 'loadedID') setEdited(false);
+  if (c.path === '/Evil/API/Rigs' && c.prop === 'loadedID') { setEdited(false); clearHistory(); }
   broadcast('change', c);
 });
 hr.on('notification', (m) => { if (m.notification !== 'propertyValueChanged') broadcast('structure', m); });
@@ -190,7 +261,7 @@ hr.on('open', () => {
   broadcast('device', hr.status());
 });
 hr.on('close', () => broadcast('device', hr.status()));
-hr.on('host', () => { catalog = null; fsCountCache = null; categories.clear(); broadcast('device', hr.status()); });
+hr.on('host', () => { catalog = null; fsCountCache = null; categories.clear(); setEdited(false); clearHistory(); broadcast('device', hr.status()); });
 hr.on('error', () => broadcast('device', hr.status()));
 hr.connect().catch((e) => console.error('unit:', e.message)); // keeps retrying on its own
 // Keep an up-to-date list of online HeadRush units on LAN so the UI can show a 1-click unit switcher
@@ -294,6 +365,8 @@ async function saveRig() {
   const ok = await hr.call(RIGS, 'saveRig', []);
   if (!ok) throw new Error('the unit refused to save this rig');
   setEdited(false);
+  history.markSaved();
+  broadcastHistory();
   return { ok: true };
 }
 
@@ -308,6 +381,8 @@ async function saveRigAs(name) {
   const ok = await hr.call(RIGS, 'saveRigAs', [clean, -1]);
   if (!ok) throw new Error('the unit refused to save the new rig');
   setEdited(false);
+  history.markSaved();
+  broadcastHistory();
   return { ok: true, name: clean };
 }
 
@@ -316,7 +391,7 @@ async function makeNewRig(force) {
   await hr.call(RIGS, 'makeNewRigConfirm', [-1]);
   await new Promise((r) => setTimeout(r, 300));
   const d = await hr.get(DIALOG);
-  if (!d.displayDialog) setEdited(false);
+  if (!d.displayDialog) { setEdited(false); clearHistory(); }
   return { dialog: !!d.displayDialog };
 }
 
@@ -345,8 +420,18 @@ async function setRigColor(color) {
   if (!Number.isInteger(color) || color < 1 || color > 13) {
     throw Object.assign(new Error('color must be an integer 1–13'), { status: 400 });
   }
+  const prev = (await hr.get(RIGS).catch(() => ({}))).loadedColor ?? 1;
   await hr.setParams(RIGS, { loadedColor: color });
   setEdited(true);
+  if (prev !== color) {
+    recordHistory({
+      kind: 'props',
+      label: `Rig Color → ${PALETTE[color] ?? color}`,
+      coalesceKey: 'rig:color',
+      before: { path: RIGS, typed: { loadedColor: prev } },
+      after: { path: RIGS, typed: { loadedColor: color } },
+    });
+  }
   return { ok: true, color, colorName: PALETTE[color] };
 }
 
@@ -386,10 +471,11 @@ async function exportRigSnapshot() {
   };
 }
 
-async function importRigSnapshot(snap, { client = hr, allowSkipUnsupported = false } = {}) {
+async function importRigSnapshot(snap, { client = hr, allowSkipUnsupported = false, record = true } = {}) {
   if (!snap || snap.format !== 'headrush-rig-snapshot/v1' || !Array.isArray(snap.chain)) {
     throw Object.assign(new Error('invalid rig snapshot file (expected headrush-rig-snapshot/v1)'), { status: 400 });
   }
+  const beforeSnap = client === hr && record ? await exportRigSnapshot().catch(() => null) : null;
   const types = client === hr
     ? (await modelCatalog()).types
     : ((await client.get(BLOCKS)).ModuleTypes ?? []);
@@ -448,7 +534,18 @@ async function importRigSnapshot(snap, { client = hr, allowSkipUnsupported = fal
   if (Number.isInteger(snap.rig?.color) && snap.rig.color >= 1 && snap.rig.color <= 13) {
     await client.setParams(RIGS, { loadedColor: snap.rig.color }).catch(() => {});
   }
-  if (client === hr) setEdited(true);
+  if (client === hr) {
+    setEdited(true);
+    if (record && beforeSnap) {
+      const afterSnap = await exportRigSnapshot().catch(() => snap);
+      recordHistory({
+        kind: 'snapshot',
+        label: `Import “${snap.rig?.name ?? 'rig'}”`,
+        before: beforeSnap,
+        after: afterSnap,
+      });
+    }
+  }
   return {
     ok: true,
     name: snap.rig?.name ?? 'Imported rig',
@@ -601,9 +698,15 @@ async function modelsFor(slot) {
 async function placeBlock(slot, model, preset) {
   checkSlot(slot);
   const key = `ModuleType${slot}`;
+  const beforeSnap = await exportRigSnapshot().catch(() => null);
+  const prevName = beforeSnap?.chain?.find((s) => s.slot === slot)?.name ?? null;
   if (model == null || model === '') {
     await hr.setParams(CHAIN, { [key]: 0 });
     setEdited(true);
+    if (beforeSnap && prevName) {
+      const afterSnap = await exportRigSnapshot().catch(() => null);
+      if (afterSnap) recordHistory({ kind: 'snapshot', label: `Remove ${prevName} (Slot ${slot})`, before: beforeSnap, after: afterSnap });
+    }
     return { ok: true, name: null };
   }
   const cat = await modelCatalog();
@@ -632,6 +735,13 @@ async function placeBlock(slot, model, preset) {
   await hr.setParams(CHAIN, { [key]: idx });
   await hr.setParams(path, { On: true });
   setEdited(true);
+  if (beforeSnap) {
+    const afterSnap = await exportRigSnapshot().catch(() => null);
+    if (afterSnap) {
+      const label = prevName ? `Replace ${prevName} → ${inst}` : `Add ${inst} (Slot ${slot})`;
+      recordHistory({ kind: 'snapshot', label, before: beforeSnap, after: afterSnap });
+    }
+  }
   return { ok: true, name: inst };
 }
 
@@ -642,6 +752,7 @@ async function placeBlock(slot, model, preset) {
 async function moveBlock(from, to) {
   checkSlot(from); checkSlot(to);
   if (from === to) return { ok: true, moves: {} };
+  const beforeSnap = await exportRigSnapshot().catch(() => null);
   const ch = await hr.get(CHAIN);
   const t = Array.from({ length: 14 }, (_, i) => ch[`ModuleType${i + 1}`] ?? 0); // 0-based slots
   const f = from - 1, d = to - 1;
@@ -667,6 +778,13 @@ async function moveBlock(from, to) {
   }
   setEdited(true);
   const cat = await modelCatalog();
+  if (beforeSnap) {
+    const afterSnap = await exportRigSnapshot().catch(() => null);
+    if (afterSnap) {
+      const movedName = cat.types[t[f]] || `Slot ${from}`;
+      recordHistory({ kind: 'snapshot', label: `Move ${movedName} (${from} → ${to})`, before: beforeSnap, after: afterSnap });
+    }
+  }
   return { ok: true, moves: Object.fromEntries(changed.map(([i, v]) => [i + 1, v ? cat.types[v] : null])) };
 }
 
@@ -700,9 +818,16 @@ async function loadBlockPresetInPlace(name, preset) {
   if (!cat.byModel[base]) throw Object.assign(new Error(`unknown model: ${base}`), { status: 400 });
   const presets = await hr.call(BLOCKS, 'blockPresets', [base]);
   if (!presets.includes(preset)) throw Object.assign(new Error(`no preset "${preset}" for ${base}`), { status: 400 });
+  const beforeSer = await hr.call(BLOCKS, 'serializeBlock', [name, 0]).catch(() => null);
   const ok = await hr.call(BLOCKS, 'loadBlockPreset', [name, preset, 0]);
   if (ok === false) throw new Error(`the unit refused to load preset "${preset}"`);
   setEdited(true);
+  if (typeof beforeSer === 'string' && beforeSer) {
+    const afterSer = await hr.call(BLOCKS, 'serializeBlock', [name, 0]).catch(() => null);
+    if (typeof afterSer === 'string' && afterSer && afterSer !== beforeSer) {
+      recordHistory({ kind: 'block', name, label: `${name} · Preset “${preset}”`, before: beforeSer, after: afterSer });
+    }
+  }
   return blockView(name);
 }
 
@@ -838,6 +963,7 @@ async function assignView() {
 async function updateFootswitchAssign(n, props = {}, createState2 = false) {
   const count = await footswitchCount();
   if (!Number.isInteger(n) || n < 1 || n > count) throw Object.assign(new Error(`footswitch must be 1–${count}`), { status: 400 });
+  const prevFs = await hr.get(FS).catch(() => ({}));
   if (createState2) {
     await hr.call(FS, 'createNewSceneState', [n - 1, 1]);
   }
@@ -858,6 +984,19 @@ async function updateFootswitchAssign(n, props = {}, createState2 = false) {
   if (Object.keys(typed).length) await hr.setParams(FS, typed);
   if (Object.keys(strings).length) await hr.set(FS, strings);
   setEdited(true);
+  const changedKeys = [...Object.keys(typed), ...Object.keys(strings)];
+  if (changedKeys.length) {
+    const typedBefore = Object.fromEntries(Object.keys(typed).map((k) => [k, prevFs[k]]));
+    const rawBefore = Object.fromEntries(Object.keys(strings).map((k) => [k, prevFs[k] ?? '']));
+    const shortKey = changedKeys.length === 1 ? changedKeys[0].replace(new RegExp(`${n}$`), '') : `${changedKeys.length} fields`;
+    recordHistory({
+      kind: 'props',
+      label: `FS ${n} · ${shortKey}`,
+      coalesceKey: `fs:${n}:${changedKeys.sort().join(',')}`,
+      before: { path: FS, typed: typedBefore, raw: rawBefore },
+      after: { path: FS, typed, raw: strings },
+    });
+  }
   const f = await hr.get(FS);
   return footswitchAssignView(n, f);
 }
@@ -872,12 +1011,19 @@ async function moveFootswitchAssign(from, to) {
   if (ok === false) throw new Error(`the unit refused to swap FS ${from} and FS ${to}`);
   await new Promise((r) => setTimeout(r, 150));
   setEdited(true);
+  recordHistory({
+    kind: 'fsMove',
+    label: `Swap FS ${from} ↔ FS ${to}`,
+    before: { from, to },
+    after: { from, to },
+  });
   return assignView();
 }
 
 async function updatePedalAssign(num, props = {}) {
   const p = PEDAL_PATHS[num];
   if (!p) throw Object.assign(new Error('pedal must be 1 or 2'), { status: 400 });
+  const prevP = await hr.get(p).catch(() => ({}));
   const typed = {};
   const strings = {};
   for (const [k, v] of Object.entries(props)) {
@@ -893,6 +1039,18 @@ async function updatePedalAssign(num, props = {}) {
   if (Object.keys(typed).length) await hr.setParams(p, typed);
   if (Object.keys(strings).length) await hr.set(p, strings);
   setEdited(true);
+  const changedKeys = [...Object.keys(typed), ...Object.keys(strings)];
+  if (changedKeys.length) {
+    const typedBefore = Object.fromEntries(Object.keys(typed).map((k) => [k, prevP[k]]));
+    const rawBefore = Object.fromEntries(Object.keys(strings).map((k) => [k, prevP[k] ?? '']));
+    recordHistory({
+      kind: 'props',
+      label: `Pedal ${num} · ${changedKeys.join(', ')}`,
+      coalesceKey: `pedal:${num}:${changedKeys.sort().join(',')}`,
+      before: { path: p, typed: typedBefore, raw: rawBefore },
+      after: { path: p, typed, raw: strings },
+    });
+  }
   return pedalAssignView(num);
 }
 
@@ -1008,8 +1166,17 @@ async function setBlockFile({ path: p, key, filePath }) {
       throw Object.assign(new Error(`invalid file path for ${key}: ${filePath}`), { status: 400 });
     }
   }
+  const prevFile = String((await hr.get(p).catch(() => ({})))[key] ?? '');
   await hr.set(p, { [key]: clean });
   setEdited(true);
+  if (prevFile !== clean) {
+    recordHistory({
+      kind: 'props',
+      label: `${prettyPathLabel(p)} · ${clean ? clean.split('/').pop() : 'Clear file'}`,
+      before: { path: p, raw: { [key]: prevFile } },
+      after: { path: p, raw: { [key]: clean } },
+    });
+  }
   return { ok: true, filePath: clean, value: clean ? clean.split('/').pop() : '' };
 }
 
@@ -1232,8 +1399,19 @@ async function updateExtAmp({ live, rigDefault }) {
     if (Object.keys(out).length) await hr.setParams(FS, out);
   }
   if (rigDefault !== undefined) {
-    await hr.setParams(PATCH_RIG, { ExtAmp: Number(rigDefault) });
+    const prevVal = (await hr.get(PATCH_RIG).catch(() => ({}))).ExtAmp ?? 0;
+    const nextVal = Number(rigDefault);
+    await hr.setParams(PATCH_RIG, { ExtAmp: nextVal });
     setEdited(true);
+    if (prevVal !== nextVal) {
+      recordHistory({
+        kind: 'props',
+        label: 'Rig Ext Amp default',
+        coalesceKey: 'rig:extamp',
+        before: { path: PATCH_RIG, typed: { ExtAmp: prevVal } },
+        after: { path: PATCH_RIG, typed: { ExtAmp: nextVal } },
+      });
+    }
   }
   return extAmpView();
 }
@@ -1314,8 +1492,19 @@ async function updateMidi({ action, presetAction, preset, newName, messageProps,
     if (Object.keys(allowed).length) await hr.setParams(MIDI_OUT, allowed);
   }
   if (typeof rigMidiOut === 'string') {
-    await hr.set(PATCH_RIG, { MIDIOut: rigMidiOut || '--' });
+    const prevMidi = String((await hr.get(PATCH_RIG).catch(() => ({}))).MIDIOut ?? '--');
+    const nextMidi = rigMidiOut || '--';
+    await hr.set(PATCH_RIG, { MIDIOut: nextMidi });
     setEdited(true);
+    if (prevMidi !== nextMidi) {
+      recordHistory({
+        kind: 'props',
+        label: `Rig MIDI Out → ${nextMidi}`,
+        coalesceKey: 'rig:midiout',
+        before: { path: PATCH_RIG, raw: { MIDIOut: prevMidi } },
+        after: { path: PATCH_RIG, raw: { MIDIOut: nextMidi } },
+      });
+    }
   }
   if (settings && typeof settings === 'object') {
     const allowed = {};
@@ -1422,9 +1611,21 @@ http.createServer(async (req, res) => {
       res.write(`event: device\ndata: ${JSON.stringify(hr.status())}\n\n`);
       res.write(`event: units\ndata: ${JSON.stringify(discoveredUnits)}\n\n`);
       res.write(`event: edited\ndata: ${JSON.stringify({ edited })}\n\n`);
+      res.write(`event: history\ndata: ${JSON.stringify(history.summary())}\n\n`);
       clients.add(res);
       req.on('close', () => clients.delete(res));
       return;
+    }
+    if (url.pathname === '/api/history') return json(res, 200, history.summary());
+    if (url.pathname === '/api/history/undo' && req.method === 'POST') {
+      return json(res, 200, await jumpHistory(Math.max(0, history.cursor - 1)));
+    }
+    if (url.pathname === '/api/history/redo' && req.method === 'POST') {
+      return json(res, 200, await jumpHistory(Math.min(history.entries.length, history.cursor + 1)));
+    }
+    if (url.pathname === '/api/history/jump' && req.method === 'POST') {
+      const { index } = await readBody(req);
+      return json(res, 200, await jumpHistory(Number(index)));
     }
     if (url.pathname === '/api/status') return json(res, 200, await statusView());
     if (url.pathname === '/api/schema/diff') return json(res, 200, await schemaDiffView());
@@ -1521,15 +1722,42 @@ http.createServer(async (req, res) => {
     if (url.pathname === '/api/set' && req.method === 'POST') {
       const { path: p, props, real } = await readBody(req);
       if (!WRITABLE.some((re) => re.test(p))) return json(res, 403, { error: `not writable from the UI: ${p}` });
+      const keys = Object.keys(props ?? {});
+      const prevObj = keys.length ? await hr.get(p).catch(() => null) : null;
       await hr.setParams(p, props, { real: !!real });
       if (p !== '/Evil/Engine/Tempo') setEdited(true);
+      if (prevObj && keys.length) {
+        const afterObj = real ? await hr.get(p).catch(() => null) : null;
+        const typedBefore = Object.fromEntries(keys.map((k) => [k, prevObj[k]]));
+        const typedAfter = real && afterObj
+          ? Object.fromEntries(keys.map((k) => [k, afterObj[k]]))
+          : { ...props };
+        const changed = keys.some((k) => typedBefore[k] !== typedAfter[k]);
+        if (changed) {
+          const kLabel = keys.length === 1 ? (keys[0] === 'On' ? (typedAfter.On ? 'On' : 'Bypass') : keys[0]) : `${keys.length} params`;
+          recordHistory({
+            kind: 'props',
+            label: `${prettyPathLabel(p)} · ${kLabel}`,
+            coalesceKey: `props:${p}:${keys.sort().join(',')}`,
+            before: { path: p, typed: typedBefore },
+            after: { path: p, typed: typedAfter },
+          });
+        }
+      }
       return json(res, 200, { ok: true });
     }
     if (url.pathname === '/api/routing' && req.method === 'POST') {
       // Chain.Routing: 0 Straight, 1 Split 3-4-3, 2 Split 5-3-3, 3 Split 7-2-3, 4 Immediate split.
       const { routing } = await readBody(req);
+      const beforeSnap = await exportRigSnapshot().catch(() => null);
       await hr.setParams('/Evil/Engine/Patch/Chain', { Routing: routing });
       setEdited(true);
+      if (beforeSnap && beforeSnap.rig?.routing !== routing) {
+        const afterSnap = await exportRigSnapshot().catch(() => null);
+        if (afterSnap) {
+          recordHistory({ kind: 'snapshot', label: `Signal Path → #${routing}`, before: beforeSnap, after: afterSnap });
+        }
+      }
       return json(res, 200, { ok: true });
     }
     if (url.pathname === '/api/models') return json(res, 200, await modelsFor(Number(url.searchParams.get('slot'))));
