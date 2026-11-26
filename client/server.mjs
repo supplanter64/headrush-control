@@ -61,8 +61,15 @@ const WRITABLE = [/^\/Evil\/Engine\/Patch\/(?!(Chain|CurrentBlock|Rig)$)[^/]+$/,
 const clients = new Set();
 const broadcast = (event, data) => {
   const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-  for (const res of clients) res.write(msg);
+  for (const res of clients) {
+    try { res.write(msg); } catch { clients.delete(res); }
+  }
 };
+setInterval(() => {
+  for (const res of clients) {
+    try { res.write(': ping\n\n'); } catch { clients.delete(res); }
+  }
+}, 15_000).unref();
 // The unit only flags structural changes as unsaved ("dirty"); parameter edits made over the
 // API leave dirty=false, and loading another rig then silently throws them away. So the
 // bridge keeps its own flag: set on any write from the UI, cleared when a different rig loads.
@@ -381,9 +388,26 @@ async function rigsView() {
 async function loadRig(id, sr, force) {
   if (edited && !force) return { needsConfirm: true };
   await hr.call(RIGS, 'loadRigConfirm', [id, sr ?? '']);
-  await new Promise((r) => setTimeout(r, 300));
-  const d = await hr.get(DIALOG);
-  return { dialog: !!d.displayDialog };
+  // Wait for either the new rig to finish loading (NAM/SuperClone rigs can take ~0.5–1.5s)
+  // or the unit's unsaved-changes dialog to appear.
+  const deadline = Date.now() + 2500;
+  let dialog = false;
+  let loaded = false;
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 120));
+    const [d, r] = await Promise.all([
+      hr.get(DIALOG).catch(() => ({})),
+      hr.get(RIGS).catch(() => ({})),
+    ]);
+    if (d.displayDialog) { dialog = true; break; }
+    if (r.loadedID === id && (!sr || r.loadedSrID === sr)) { loaded = true; break; }
+  }
+  if (!dialog) {
+    setEdited(false);
+    clearHistory();
+    broadcast('structure', { notification: 'rigLoaded', id });
+  }
+  return { dialog, loaded };
 }
 
 // Saving. saveRig overwrites the loaded rig's file. saveRigAs creates a new rig file, loads
@@ -416,9 +440,13 @@ async function saveRigAs(name) {
 async function makeNewRig(force) {
   if (edited && !force) return { needsConfirm: true };
   await hr.call(RIGS, 'makeNewRigConfirm', [-1]);
-  await new Promise((r) => setTimeout(r, 300));
+  await new Promise((r) => setTimeout(r, 400));
   const d = await hr.get(DIALOG);
-  if (!d.displayDialog) { setEdited(false); clearHistory(); }
+  if (!d.displayDialog) {
+    setEdited(false);
+    clearHistory();
+    broadcast('structure', { notification: 'rigLoaded' });
+  }
   return { dialog: !!d.displayDialog };
 }
 
@@ -2371,6 +2399,12 @@ http.createServer(async (req, res) => {
       const { action } = await readBody(req);
       if (!['cancel', 'discard'].includes(action)) return json(res, 400, { error: 'action must be cancel or discard' });
       await hr.call(DIALOG, action, []);
+      if (action === 'discard') {
+        await new Promise((r) => setTimeout(r, 400));
+        setEdited(false);
+        clearHistory();
+        broadcast('structure', { notification: 'rigLoaded' });
+      }
       return json(res, 200, { ok: true });
     }
     if (url.pathname === '/api/setlist/load' && req.method === 'POST') {
@@ -2378,6 +2412,9 @@ http.createServer(async (req, res) => {
       const { id, force } = await readBody(req);
       if (id && edited && !force) return json(res, 200, { needsConfirm: true });
       await hr.call(SETLISTS, 'loadSetlist', [id ?? '', true]);
+      await new Promise((r) => setTimeout(r, 350));
+      if (id) { setEdited(false); clearHistory(); }
+      broadcast('structure', { notification: 'setlistLoaded', id: id ?? '' });
       return json(res, 200, { ok: true });
     }
     // Block artwork is served by the unit itself.

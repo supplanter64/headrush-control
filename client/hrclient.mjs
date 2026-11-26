@@ -17,7 +17,7 @@ export const DEFAULT_HOSTS = [
 ];
 
 export class HeadRush extends EventEmitter {
-  constructor({ host = process.env.HR_HOST || null, candidates = DEFAULT_HOSTS, timeoutMs = 10000 } = {}) {
+  constructor({ host = process.env.HR_HOST || null, candidates = DEFAULT_HOSTS, timeoutMs = 10000, wsStaleMs = 12000 } = {}) {
     super();
     this.candidates = candidates;
     this.fixedHost = Boolean(host);
@@ -26,16 +26,21 @@ export class HeadRush extends EventEmitter {
     this.base = null;
     this.wsUrl = null;
     this.timeoutMs = timeoutMs;
+    this.wsStaleMs = wsStaleMs;
     this.ws = null;
     this.wantWs = false;
     this.retryMs = 1000;
     this.lastError = null;
     this.#retryTimer = null;
+    this.#staleTimer = null;
+    this.#lastMsgAt = 0;
     this.#discovering = null;
     if (host) this.#setHost(host, host);
   }
 
   #retryTimer;
+  #staleTimer;
+  #lastMsgAt;
   #discovering;
 
   #setHost(host, hostName = host) {
@@ -62,6 +67,8 @@ export class HeadRush extends EventEmitter {
     const clean = typeof host === 'string' ? host.trim() : '';
     clearTimeout(this.#retryTimer);
     this.#retryTimer = null;
+    clearInterval(this.#staleTimer);
+    this.#staleTimer = null;
     this.#discovering = null;
     this.retryMs = 1000;
     this.lastError = null;
@@ -286,8 +293,43 @@ export class HeadRush extends EventEmitter {
       const ws = new WebSocket(this.wsUrl);
       this.ws = ws;
       let opened = false;
-      ws.onopen = () => { opened = true; this.retryMs = 1000; this.lastError = null; this.emit('open'); resolve(); };
+      const stopWatchdog = () => {
+        clearInterval(this.#staleTimer);
+        this.#staleTimer = null;
+      };
+      const startWatchdog = () => {
+        stopWatchdog();
+        if (!(this.wsStaleMs > 0)) return;
+        this.#lastMsgAt = Date.now();
+        // HeadRush units emit CPUMeter updates every ~0.8s while connected; prolonged silence
+        // means the TCP socket went half-open (e.g. after macOS sleep/wake or a Wi-Fi roam).
+        this.#staleTimer = setInterval(() => {
+          if (this.ws !== ws || ws.readyState !== 1) return stopWatchdog();
+          if (Date.now() - this.#lastMsgAt > this.wsStaleMs) {
+            stopWatchdog();
+            this.lastError = 'WebSocket stalled; reconnecting…';
+            try { ws.close(); } catch {}
+            // Ensure reconnect proceeds even if a half-open socket delays onclose.
+            if (this.ws === ws) {
+              this.ws = null;
+              this.retryMs = 500;
+              this.emit('close');
+              this.#scheduleReconnect();
+            }
+          }
+        }, Math.min(5000, Math.max(1000, Math.floor(this.wsStaleMs / 2))));
+        this.#staleTimer.unref?.();
+      };
+      ws.onopen = () => {
+        opened = true;
+        this.retryMs = 1000;
+        this.lastError = null;
+        startWatchdog();
+        this.emit('open');
+        resolve();
+      };
       ws.onmessage = (e) => {
+        this.#lastMsgAt = Date.now();
         let msg;
         try { msg = JSON.parse(String(e.data)); } catch { return this.emit('badmessage', e.data); }
         this.emit('notification', msg);
@@ -305,6 +347,7 @@ export class HeadRush extends EventEmitter {
       };
       ws.onclose = () => {
         if (this.ws !== ws) return;
+        stopWatchdog();
         this.ws = null;
         if (!this.fixedHost) { this.host = null; this.base = null; this.wsUrl = null; }
         this.emit('close');
@@ -317,6 +360,8 @@ export class HeadRush extends EventEmitter {
     this.wantWs = false;
     clearTimeout(this.#retryTimer);
     this.#retryTimer = null;
+    clearInterval(this.#staleTimer);
+    this.#staleTimer = null;
     this.ws?.close();
   }
 }

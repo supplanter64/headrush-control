@@ -1002,7 +1002,11 @@ async function switchRig(request) {
       res = await request();
       S.force = false;
     }
-    if (res.dialog) await unitSaveDialog();
+    if (res.dialog) {
+      await unitSaveDialog();
+    } else {
+      await Promise.all([refresh(), loadRigs()]);
+    }
   } catch (e) { toast(e.message); }
 }
 
@@ -1014,7 +1018,10 @@ async function unitSaveDialog() {
     'The unit is asking whether to keep the changes to this rig before switching. Saving from here isn’t supported yet, so save on the unit itself if you want to keep them.',
     [{ label: 'Cancel' }, { label: 'Discard and switch', danger: true }]);
   dialogOpen = false;
-  try { await post('/api/rig/dialog', { action: c === 'Cancel' ? 'cancel' : 'discard' }); } catch (e) { toast(e.message); }
+  try {
+    await post('/api/rig/dialog', { action: c === 'Cancel' ? 'cancel' : 'discard' });
+    if (c !== 'Cancel') await Promise.all([refresh(), loadRigs()]);
+  } catch (e) { toast(e.message); }
 }
 
 const step = (delta) => switchRig(() => post('/api/rig/step', { delta, force: S.force }));
@@ -1260,9 +1267,11 @@ document.addEventListener('keydown', (e) => {
 // ---- Live updates -----------------------------------------------------------------------
 let refreshTimer;
 async function refresh() {
+  const prevRigId = S.state?.rig?.id ?? null;
   const r = await fetch('/api/state');
   if (!r.ok) { toast('could not read the unit'); return; }
   S.state = await r.json();
+  const rigChanged = prevRigId && S.state.rig?.id && S.state.rig.id !== prevRigId;
   // Footswitch badges: toggle-mode switches that control a block.
   const fs = await fetch('/api/footswitches').then((x) => (x.ok ? x.json() : [])).catch(() => []);
   S.fsMap = {};
@@ -1271,7 +1280,13 @@ async function refresh() {
     S.fsMap[f.module] = S.fsMap[f.module] ? `${S.fsMap[f.module]} FS${f.n}` : `FS${f.n}`;
   }
   renderHeader();
-  if (S.selected && !IO_NAMES.includes(S.selected) && !S.state.chain.some((s) => s.name === S.selected)) { S.selected = null; S.block = null; $('#editor').replaceChildren(el('div', { class: 'empty' }, 'Select a block in the chain to edit it.')); }
+  if (rigChanged || (S.selected && !IO_NAMES.includes(S.selected) && !S.state.chain.some((s) => s.name === S.selected))) {
+    S.selected = null;
+    S.block = null;
+    if (!assignCtrl.isOpen && !settingsCtrl.isOpen && !setlistMgr.isOpen && !syncCtrl.isOpen && !S.browse) {
+      $('#editor').replaceChildren(el('div', { class: 'empty' }, 'Select a block in the chain to edit it.'));
+    }
+  }
   if (S.browse) {
     // Keep the browser open unless its slot changed underneath it.
     const now = S.state.chain.find((s) => s.slot === S.browse.slot && s.path) ?? null;
@@ -1484,3 +1499,6 @@ function connect() {
 refresh();
 loadRigs();
 connect();
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') { refresh(); loadRigs(); }
+});
