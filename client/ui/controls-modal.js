@@ -32,12 +32,12 @@ const el = (tag, attrs = {}, ...kids) => {
   return n;
 };
 
-function normalizeKey(key) {
+export function normalizeKey(key) {
   if (!key) return '';
   return key.length === 1 ? key.toLowerCase() : key;
 }
 
-function formatKey(key) {
+export function formatKey(key) {
   if (!key) return '—';
   const map = {
     ArrowLeft: '← Left', ArrowRight: '→ Right', ArrowUp: '↑ Up', ArrowDown: '↓ Down',
@@ -46,7 +46,7 @@ function formatKey(key) {
   return map[key] ?? (key.length === 1 ? key.toUpperCase() : key);
 }
 
-function formatMidi(b) {
+export function formatMidi(b) {
   if (!b) return '—';
   const ch = b.ch ? `Ch ${b.ch}` : 'Any Ch';
   if (b.type === 'cc') return `${ch} · CC ${b.num}`;
@@ -55,7 +55,7 @@ function formatMidi(b) {
   return '—';
 }
 
-function parseMidiMessage(data) {
+export function parseMidiMessage(data) {
   if (!data || data.length < 2) return null;
   const status = data[0] & 0xf0;
   const ch = (data[0] & 0x0f) + 1;

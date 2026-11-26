@@ -4,6 +4,7 @@ import { initConnectionPanel, initTempoPanel, initDrumsPanel, initGlobalEqPanel,
 import { createAssignController } from './assign.js';
 import { createSetlistManager } from './setlists.js';
 import { createSettingsController } from './settings.js';
+import { clampMenuPosition } from './menu-pos.js';
 const $ = (s) => document.querySelector(s);
 const el = (tag, attrs = {}, ...kids) => {
   const n = document.createElement(tag);
@@ -113,17 +114,15 @@ function openRigColorPop() {
 }
 function positionMenu(menu, anchor) {
   if (menu.hidden) return;
-  const rect = anchor.getBoundingClientRect();
-  const mw = menu.offsetWidth || 210;
-  const mh = menu.offsetHeight || 180;
-  const pad = 10;
-  const left = Math.max(pad, Math.min(window.innerWidth - mw - pad, rect.right - mw));
-  const below = rect.bottom + 6;
-  const top = below + mh <= window.innerHeight - pad ? below : Math.max(pad, rect.top - mh - 6);
+  const { left, top } = clampMenuPosition(
+    anchor.getBoundingClientRect(),
+    { width: menu.offsetWidth || 210, height: menu.offsetHeight || 180 },
+    { width: window.innerWidth, height: window.innerHeight },
+  );
   menu.style.position = 'fixed';
-  menu.style.left = `${Math.round(left)}px`;
+  menu.style.left = `${left}px`;
   menu.style.right = 'auto';
-  menu.style.top = `${Math.round(top)}px`;
+  menu.style.top = `${top}px`;
 }
 
 $('#rigColorBtn').addEventListener('click', (e) => {
@@ -982,11 +981,59 @@ async function handleImportRigFile(file) {
   }
 }
 
+let discoveredUnits = [];
+let currentDeviceInfo = null;
+
+function otherOnlineUnits() {
+  return discoveredUnits.filter((u) => {
+    if (!currentDeviceInfo?.host) return true;
+    return u.host !== currentDeviceInfo.host && u.hostName !== currentDeviceInfo.hostName;
+  });
+}
+
+function syncTransferMenuButton() {
+  const btn = $('#actTransferRig');
+  if (!btn) return;
+  const others = otherOnlineUnits();
+  btn.hidden = others.length === 0;
+  if (others.length === 1) {
+    btn.textContent = `Send rig to ${others[0].shortName || others[0].hostName}…`;
+  } else if (others.length > 1) {
+    btn.textContent = 'Send rig to other unit…';
+  }
+}
+
+async function transferRigModal() {
+  const others = otherOnlineUnits();
+  if (!others.length) return toast('No other HeadRush unit is online on your Wi-Fi');
+  const dest = others[0];
+  const targetHost = dest.hostName || dest.host;
+  const rigName = S.state?.rig?.name ?? 'current rig';
+  let result = null;
+  const runTransfer = async (switchToTarget) => {
+    result = await post('/api/rig/transfer', { targetHost, switchToTarget });
+  };
+  const c = await modal(
+    `Send “${rigName}” to ${dest.modelName || targetHost}?`,
+    `Copies routing, blocks, parameters, color, and tempo into ${dest.shortName || targetHost}’s live edit buffer. Nothing is saved on disk until you click Save or Save as….`,
+    [
+      { label: 'Cancel' },
+      { label: 'Copy only', run: () => runTransfer(false) },
+      { label: `Copy & switch to ${dest.shortName || 'unit'}`, primary: true, run: () => runTransfer(true) },
+    ],
+  );
+  if (c !== 'Cancel' && result) {
+    const extra = result.skipped?.length ? ` (skipped unsupported: ${result.skipped.join(', ')})` : '';
+    toast2(`Copied “${result.name}” (${result.blocks} blocks) to ${result.targetModel}${extra}`);
+  }
+}
+
 $('#actNewRig').addEventListener('click', () => { $('#rigMenu').hidden = true; newRig(); });
 $('#drawerNewRig').addEventListener('click', () => { closeDrawer(); newRig(); });
 $('#actRenameRig').addEventListener('click', () => { $('#rigMenu').hidden = true; renameRigModal(); });
 $('#actDeleteRig').addEventListener('click', () => { $('#rigMenu').hidden = true; deleteRigModal(); });
 $('#actExportRig').addEventListener('click', () => { $('#rigMenu').hidden = true; downloadFile('/api/rig/export'); toast2('Exporting current rig snapshot…'); });
+$('#actTransferRig').addEventListener('click', () => { $('#rigMenu').hidden = true; transferRigModal(); });
 $('#actBackupUnit').addEventListener('click', () => { $('#rigMenu').hidden = true; downloadFile('/api/backup'); toast2('Downloading full unit backup…'); });
 $('#actImportRig').addEventListener('click', () => { $('#rigMenu').hidden = true; $('#importRigInput').value = ''; $('#importRigInput').click(); });
 $('#importRigInput').addEventListener('change', (e) => handleImportRigFile(e.target.files?.[0]));
@@ -1213,10 +1260,16 @@ function connect() {
   es.addEventListener('change', (e) => onChange(JSON.parse(e.data)));
   es.addEventListener('structure', refreshSoon);
   es.addEventListener('edited', (e) => { S.edited = JSON.parse(e.data).edited; if (S.state) renderHeader(); });
-  es.addEventListener('units', (e) => connPanel.onUnitsEvent(JSON.parse(e.data)));
+  es.addEventListener('units', (e) => {
+    discoveredUnits = JSON.parse(e.data);
+    connPanel.onUnitsEvent(discoveredUnits);
+    syncTransferMenuButton();
+  });
   es.addEventListener('device', (e) => {
     const d = JSON.parse(e.data);
+    currentDeviceInfo = d;
     connPanel.onDeviceEvent(d);
+    syncTransferMenuButton();
     if (d.connected) {
       const switched = lastDeviceHost && d.host && d.host !== lastDeviceHost;
       lastDeviceHost = d.host || lastDeviceHost;
