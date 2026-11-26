@@ -23,19 +23,46 @@ const post = async (url, body) => {
 };
 
 // Track open popovers so only one stays open at a time and clicking outside / Escape closes them.
-const popovers = new Set();
+// On tablet/desktop, position each popover inside the viewport near its trigger so wrapped
+// toolbars never clip wide popovers off the left or right edge; on phones (<=680px), CSS renders
+// popovers as a bottom sheet.
+const popovers = new Map(); // pop -> anchor
+function positionPopover(pop, anchor) {
+  if (pop.hidden) return;
+  if (window.innerWidth <= 680) {
+    pop.style.position = '';
+    pop.style.left = '';
+    pop.style.right = '';
+    pop.style.top = '';
+    return;
+  }
+  const rect = anchor.getBoundingClientRect();
+  const pw = pop.offsetWidth || 320;
+  const pad = 10;
+  const left = Math.max(pad, Math.min(window.innerWidth - pw - pad, rect.right - pw));
+  const top = Math.min(window.innerHeight - 120, rect.bottom + 8);
+  pop.style.position = 'fixed';
+  pop.style.left = `${Math.round(left)}px`;
+  pop.style.right = 'auto';
+  pop.style.top = `${Math.round(top)}px`;
+}
 function registerPopover(pop, anchor, onOpen) {
-  popovers.add(pop);
+  popovers.set(pop, anchor);
   anchor.addEventListener('click', (e) => {
     e.stopPropagation();
     const opening = pop.hidden;
-    for (const p of popovers) p.hidden = true;
-    if (opening) { pop.hidden = false; onOpen?.(); }
+    for (const p of popovers.keys()) p.hidden = true;
+    if (opening) {
+      pop.hidden = false;
+      onOpen?.();
+      requestAnimationFrame(() => positionPopover(pop, anchor));
+    }
   });
   pop.addEventListener('click', (e) => e.stopPropagation());
 }
-document.addEventListener('click', () => { for (const p of popovers) p.hidden = true; });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') for (const p of popovers) p.hidden = true; });
+document.addEventListener('click', () => { for (const p of popovers.keys()) p.hidden = true; });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') for (const p of popovers.keys()) p.hidden = true; });
+window.addEventListener('resize', () => { for (const [p, a] of popovers) if (!p.hidden) positionPopover(p, a); });
 
 // ---- 1 & 2. Connection status, host switcher & LAN QR -----------------------------------
 export function initConnectionPanel({ button, toast, defaultQr = 'perform' }) {
