@@ -485,6 +485,12 @@ describe('Bridge server API & validation paths', () => {
           savedNames.push(JSON.parse(body).arguments[0]);
           return res.end(JSON.stringify({ methodReturnValue: true }));
         }
+        if (req.url === '/api/v1/object-method/Evil/API/FileAccess/ls') {
+          const [dir, ft] = JSON.parse(body).arguments;
+          if (ft === 0) return res.end(JSON.stringify({ methodReturnValue: dir === 'Impulse Responses' ? ['OwnHammer'] : [] }));
+          if (dir === 'Impulse Responses/OwnHammer' && ft === 2) return res.end(JSON.stringify({ methodReturnValue: ['Cab412.wav'] }));
+          return res.end(JSON.stringify({ methodReturnValue: [] }));
+        }
         res.statusCode = 404;
         res.end('{}');
       });
@@ -501,6 +507,22 @@ describe('Bridge server API & validation paths', () => {
       assert.deepEqual(cmp.json.onlyB.map((r) => r.name), ['Flex Only']);
       assert.deepEqual(cmp.json.both, []);
 
+      // Exported snapshot includes file-backed block resources (Neural Amp Modeler)
+      const exp = await api('/api/rig/export');
+      assert.equal(exp.status, 200);
+      assert.ok(exp.json.resources.some((r) => r.block === 'Neural Amp Modeler' && r.filePath === 'Neural Amp Modeler/User/Amp.nam'));
+
+      // Importing snapshot with a missing file flags missingResources
+      const impMiss = await api('/api/rig/import', {
+        snapshot: {
+          ...exp.json,
+          resources: [{ block: 'Neural Amp Modeler', key: 'LoadedClone', fileType: 9, startPath: 'Neural Amp Modeler', filePath: 'Neural Amp Modeler/User/MissingAmp.nam' }],
+        },
+      });
+      assert.equal(impMiss.status, 200);
+      assert.equal(impMiss.json.missingResources.length, 1);
+      assert.equal(impMiss.json.missingResources[0].filePath, 'Neural Amp Modeler/User/MissingAmp.nam');
+
       const synced = await api('/api/units/sync', {
         sourceHost: `127.0.0.1:${srcPort}`,
         targetHost: `127.0.0.1:${destPort}`,
@@ -512,6 +534,12 @@ describe('Bridge server API & validation paths', () => {
       assert.equal(synced.json.copied.length, 1);
       assert.equal(synced.json.copied[0].savedName, 'Mock Rig');
       assert.deepEqual(savedNames, ['Mock Rig']);
+
+      // Resource diff compares NAM/IR/Clones/Reverbs recursively across both units
+      const rdiff = await api(`/api/units/resources?a=127.0.0.1:${srcPort}&b=127.0.0.1:${destPort}`);
+      assert.equal(rdiff.status, 200);
+      assert.ok(rdiff.json.onlyA.some((f) => f.path === 'Neural Amp Modeler/Amp.nam'));
+      assert.ok(rdiff.json.onlyB.some((f) => f.path === 'Impulse Responses/OwnHammer/Cab412.wav'));
     } finally {
       await new Promise((r) => destServer.close(r));
     }
