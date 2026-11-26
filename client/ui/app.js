@@ -132,6 +132,39 @@ $('#showArt').addEventListener('change', (e) => {
   if (S.block) renderEditor();
 });
 
+// Control layout preference: 'auto' (knobs on desktop/tablet, sliders on narrow/phone),
+// 'knobs', or 'sliders'. Switching flips CSS instantaneously with zero re-fetch.
+function setControlMode(mode) {
+  const valid = ['auto', 'knobs', 'sliders'].includes(mode) ? mode : 'auto';
+  document.documentElement.dataset.controls = valid;
+  localStorage.setItem('ctrlMode', valid);
+  $('#ctrlMode')?.querySelectorAll('button').forEach((b) => {
+    const active = b.dataset.mode === valid;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+}
+$('#ctrlMode')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-mode]');
+  if (btn) setControlMode(btn.dataset.mode);
+});
+setControlMode(localStorage.getItem('ctrlMode') || 'auto');
+
+function syncChainScrollHints() {
+  const sc = $('#chainScroll'), wrap = $('#chainScrollWrap'), hint = $('#chainHint');
+  if (!sc || !wrap) return;
+  const max = sc.scrollWidth - sc.clientWidth;
+  const overflow = max > 4;
+  wrap.classList.toggle('is-overflow', overflow);
+  wrap.classList.toggle('can-left', overflow && sc.scrollLeft > 4);
+  wrap.classList.toggle('can-right', overflow && sc.scrollLeft < max - 4);
+  if (hint) hint.classList.toggle('visible', overflow);
+}
+$('#chainScroll')?.addEventListener('scroll', syncChainScrollHints, { passive: true });
+if (typeof ResizeObserver !== 'undefined' && $('#chainScroll')) {
+  new ResizeObserver(syncChainScrollHints).observe($('#chainScroll'));
+}
+
 function renderChain() {
   renderChainDiagram($('#chain'), {
     chain: S.state.chain, routing: S.state.routing ?? 0, selected: S.selected, showArt: showArt(), imgFor,
@@ -140,6 +173,7 @@ function renderChain() {
     onSelect: select, onToggle: (s) => setOn(s, !s.on), onEmpty: (n) => openBrowser(n), onMove: moveBlock,
   });
   renderRoutingButton();
+  requestAnimationFrame(syncChainScrollHints);
 }
 
 // ---- Signal path ------------------------------------------------------------------------
@@ -192,6 +226,13 @@ async function select(name) {
   $('#settingsBtn').classList.remove('playing');
   S.selected = name;
   renderChain();
+  requestAnimationFrame(() => {
+    const sc = $('#chainScroll');
+    const selEl = $('#chain .node.selected');
+    if (sc && selEl && sc.scrollWidth > sc.clientWidth + 4) {
+      selEl.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+    }
+  });
   const r = await fetch(`/api/block?name=${encodeURIComponent(name)}`);
   if (!r.ok) return toast(`could not read ${name}`);
   S.block = await r.json();
@@ -393,7 +434,9 @@ function control(c) {
   return el('div', { class: 'toggle' }, el('span', { class: 'label' }, c.label), btn);
 }
 
-// Rotary knob: drag up/down (Shift for fine), scroll wheel, double-click for default.
+// Reactive numeric control: renders both a rotary SVG knob (drag, Shift-drag, wheel, double-click
+// reset) and a touch-friendly horizontal slider (range input + double-tap value to reset), kept in
+// lockstep so resizing across breakpoints or toggling Auto/Knobs/Sliders switches instantaneously.
 function knob(c) {
   const NS = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(NS, 'svg');
@@ -407,14 +450,37 @@ function knob(c) {
   mk('circle', { cx: CX, cy: CY, r: 18, class: 'cap', 'stroke-width': 1 });
   const needle = mk('line', { class: 'needle', 'stroke-width': 2.5, 'stroke-linecap': 'round' });
   const val = el('span', { class: 'val' });
-  const wrap = el('div', { class: 'knob', title: `${c.label}: drag, scroll, or double-click to reset` }, svg, val, el('span', { class: 'lbl' }, c.label));
+  const knobUi = el('div', { class: 'knob', title: `${c.label}: drag, scroll, or double-click to reset` }, svg, val, el('span', { class: 'lbl' }, c.label));
+
+  const slVal = el('button', {
+    type: 'button',
+    class: 'ps-val',
+    title: typeof c.def === 'number' ? `Double-tap to reset ${c.label}` : c.label,
+  });
+  const slInput = el('input', {
+    type: 'range',
+    class: 'ps-range',
+    min: '0',
+    max: '1',
+    step: '0.001',
+    'aria-label': c.label,
+  });
+  const sliderUi = el('div', { class: 'param-slider' },
+    el('div', { class: 'ps-head' }, el('span', { class: 'lbl' }, c.label), slVal),
+    slInput);
+
+  const wrap = el('div', { class: 'param-num' }, knobUi, sliderUi);
 
   const paint = () => {
     const a = START + SWEEP * c.value;
     arc.setAttribute('d', c.value > 0.002 ? arcPath(START, a) : '');
     const [x0, y0] = pt(a, 6), [x1, y1] = pt(a, 16);
     needle.setAttribute('x1', x0); needle.setAttribute('y1', y0); needle.setAttribute('x2', x1); needle.setAttribute('y2', y1);
-    val.textContent = fmt(c.format, toReal(c, c.value));
+    const text = fmt(c.format, toReal(c, c.value));
+    val.textContent = text;
+    slVal.textContent = text;
+    if (!slActive) slInput.value = String(c.value);
+    slInput.style.setProperty('--pct', `${(c.value * 100).toFixed(2)}%`);
   };
   const setValue = (n) => {
     n = Math.min(1, Math.max(0, n));
@@ -423,15 +489,27 @@ function knob(c) {
   };
 
   let drag = null;
-  svg.addEventListener('pointerdown', (e) => { drag = { y: e.clientY, v: c.value }; svg.setPointerCapture(e.pointerId); wrap.classList.add('busy'); });
+  let slActive = false;
+  svg.addEventListener('pointerdown', (e) => { drag = { y: e.clientY, v: c.value }; svg.setPointerCapture(e.pointerId); knobUi.classList.add('busy'); });
   svg.addEventListener('pointermove', (e) => { if (drag) setValue(drag.v + (drag.y - e.clientY) * (e.shiftKey ? 0.001 : 0.005)); });
-  const end = () => { drag = null; wrap.classList.remove('busy'); };
+  const end = () => { drag = null; knobUi.classList.remove('busy'); };
   svg.addEventListener('pointerup', end);
   svg.addEventListener('pointercancel', end);
   svg.addEventListener('wheel', (e) => { e.preventDefault(); setValue(c.value - Math.sign(e.deltaY) * (e.shiftKey ? 0.002 : 0.01)); }, { passive: false });
   svg.addEventListener('dblclick', () => { if (typeof c.def === 'number') setValue(c.def); });
 
-  S.controls.set(c.key, (v) => { if (!drag) { c.value = v; paint(); } });
+  slInput.addEventListener('pointerdown', () => { slActive = true; sliderUi.classList.add('busy'); });
+  const slEnd = () => { slActive = false; sliderUi.classList.remove('busy'); slInput.value = String(c.value); };
+  slInput.addEventListener('pointerup', slEnd);
+  slInput.addEventListener('pointercancel', slEnd);
+  slInput.addEventListener('blur', slEnd);
+  slInput.addEventListener('input', () => {
+    const n = Number(slInput.value);
+    if (!Number.isNaN(n)) setValue(n);
+  });
+  slVal.addEventListener('dblclick', () => { if (typeof c.def === 'number') setValue(c.def); });
+
+  S.controls.set(c.key, (v) => { if (!drag && !slActive) { c.value = v; paint(); } });
   paint();
   return wrap;
 }

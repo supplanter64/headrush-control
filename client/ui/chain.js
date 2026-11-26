@@ -237,11 +237,16 @@ export function renderChain(root, opts) {
   }
 
   // ---- Drag and drop: move a block to another slot ----
+  // Mouse drags immediately (6px threshold); touch uses a 260ms press-and-hold so horizontal
+  // scrolling of the signal chain stays smooth and native on tablets & phones.
   let dragJustEnded = false;
+  const scrollParent = root.closest('.chain-scroll');
   function startDrag(e, s, box) {
     if (e.button !== 0 || e.target.closest('.pwr')) return;
+    const isTouch = e.pointerType === 'touch';
+    const pointerId = e.pointerId;
     const x0 = e.clientX, y0 = e.clientY;
-    let ghost = null, target = null;
+    let ghost = null, target = null, armed = !isTouch, holdTimer = null;
     const slotAt = (cx, cy) => {
       const r = root.getBoundingClientRect();
       const dx = ((cx - r.left) / r.width) * width, dy = ((cy - r.top) / r.height) * height;
@@ -255,24 +260,56 @@ export function renderChain(root, opts) {
       target = t;
       if (t != null && t !== s.slot) slotEls.get(t)?.classList.add('drop-target');
     };
+    const beginGhost = (cx, cy) => {
+      const sq = box.querySelector('.sq').getBoundingClientRect();
+      ghost = box.cloneNode(true);
+      ghost.classList.add('drag-ghost');
+      ghost.style.cssText = `position:fixed;left:0;top:0;width:${sq.width}px;height:${sq.height}px;--cat:${box.style.getPropertyValue('--cat')}`;
+      document.body.append(ghost);
+      box.classList.add('dragging');
+      root.classList.add('is-dragging');
+      ghost.style.transform = `translate(${cx - ghost.offsetWidth / 2}px, ${cy - ghost.offsetHeight / 2}px)`;
+      setTarget(slotAt(cx, cy));
+    };
+    const preventScroll = (ev) => { if (ghost) ev.preventDefault(); };
+    if (isTouch) {
+      holdTimer = setTimeout(() => {
+        holdTimer = null;
+        armed = true;
+        beginGhost(x0, y0);
+        try { box.setPointerCapture(pointerId); } catch {}
+      }, 260);
+    }
     const move = (ev) => {
+      if (ev.pointerId !== pointerId) return;
+      if (!armed) {
+        if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 8) {
+          clearTimeout(holdTimer); holdTimer = null; cleanup();
+        }
+        return;
+      }
       if (!ghost) {
         if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return;
-        const sq = box.querySelector('.sq').getBoundingClientRect();
-        ghost = box.cloneNode(true);
-        ghost.classList.add('drag-ghost');
-        ghost.style.cssText = `position:fixed;left:0;top:0;width:${sq.width}px;height:${sq.height}px;--cat:${box.style.getPropertyValue('--cat')}`;
-        document.body.append(ghost);
-        box.classList.add('dragging');
-        root.classList.add('is-dragging');
+        beginGhost(ev.clientX, ev.clientY);
       }
       ghost.style.transform = `translate(${ev.clientX - ghost.offsetWidth / 2}px, ${ev.clientY - ghost.offsetHeight / 2}px)`;
+      if (scrollParent) {
+        const sr = scrollParent.getBoundingClientRect();
+        if (ev.clientX < sr.left + 44) scrollParent.scrollLeft -= 10;
+        else if (ev.clientX > sr.right - 44) scrollParent.scrollLeft += 10;
+      }
       setTarget(slotAt(ev.clientX, ev.clientY));
     };
-    const end = (ev) => {
+    const cleanup = () => {
+      clearTimeout(holdTimer); holdTimer = null;
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', end);
       window.removeEventListener('pointercancel', end);
+      window.removeEventListener('touchmove', preventScroll);
+    };
+    const end = (ev) => {
+      if (ev.pointerId !== pointerId) return;
+      cleanup();
       if (!ghost) return;
       ghost.remove();
       box.classList.remove('dragging');
@@ -285,9 +322,11 @@ export function renderChain(root, opts) {
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', end);
     window.addEventListener('pointercancel', end);
+    if (isTouch) window.addEventListener('touchmove', preventScroll, { passive: false });
   }
 
   root.style.aspectRatio = `${width} / ${height}`;
+  root.style.setProperty('--chain-min-w', `${Math.round(width * 0.78)}px`);
   root.replaceChildren(svg, ...els);
 }
 

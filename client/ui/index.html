@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>HeadRush Control</title>
   <link rel="stylesheet" href="style.css">
 </head>
@@ -58,12 +58,22 @@
           <button id="routingBtn" class="routing-btn" title="Signal path" aria-haspopup="true"></button>
           <div id="routingMenu" class="routing-menu" hidden></div>
         </div>
+        <span class="chain-hint" id="chainHint" aria-hidden="true">↔ Scroll chain</span>
         <span class="spacer"></span>
+        <div class="seg ctrl-mode" id="ctrlMode" role="group" aria-label="Parameter control style" title="Switch parameter controls between rotary knobs and touch sliders">
+          <button type="button" data-mode="auto">Auto</button>
+          <button type="button" data-mode="knobs">Knobs</button>
+          <button type="button" data-mode="sliders">Sliders</button>
+        </div>
         <label class="art-toggle" title="Show the unit's own block artwork (loaded from the unit, not part of this app)">
           <input type="checkbox" id="showArt"> Unit artwork
         </label>
       </div>
-      <div class="chain" id="chain" aria-label="Signal chain"></div>
+      <div class="chain-scroll-wrap" id="chainScrollWrap">
+        <div class="chain-scroll" id="chainScroll">
+          <div class="chain" id="chain" aria-label="Signal chain"></div>
+        </div>
+      </div>
     </section>
 
     <section class="editor" id="editor">
