@@ -4,6 +4,21 @@
   "private": true,
   "type": "module",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jtcornett/headrush-control.git"
+  },
+  "author": "James Cornett",
+  "contributors": [
+    {
+      "name": "James Cornett",
+      "url": "https://github.com/jtcornett"
+    },
+    {
+      "name": "Gemini",
+      "url": "https://github.com/gemini-code-assist"
+    }
+  ],
   "description": "Zero-dependency Node.js client, local LAN bridge, CLI, and web UI for HeadRush Flex Prime, Core, and Prime processors",
   "engines": {
     "node": ">=22.0.0"
