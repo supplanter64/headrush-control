@@ -1,0 +1,6293 @@
+{
+  "format": "headrush-api-schema/v1",
+  "capturedAt": "2026-11-26T01:46:35.332Z",
+  "unit": {
+    "product": "HG12",
+    "modelName": "HeadRush Flex Prime",
+    "footswitches": 6,
+    "routings": [
+      "S",
+      "SPS-1",
+      "SPS-2",
+      "SPS-3",
+      "PS-1"
+    ],
+    "categories": [
+      "Amp",
+      "Cab",
+      "Clone",
+      "Overdrive",
+      "Distortion",
+      "Eq",
+      "Compressor",
+      "Delay",
+      "Reverb",
+      "Chorus",
+      "Phaser",
+      "Vib",
+      "Filter",
+      "Pitch",
+      "Dynamics",
+      "Rhythmic",
+      "Synth",
+      "Utility",
+      "FX-Loop"
+    ],
+    "modelCount": 132,
+    "capabilities": {
+      "is4Inch": true,
+      "hasVocals": false,
+      "hasAltOut": false,
+      "hasExtAmp": false,
+      "hasExternalStorage": false,
+      "hasSeperateOutput": false,
+      "hasSongView": false
+    }
+  },
+  "objects": {
+    "/Evil/API/Blocks": {
+      "methods": {
+        "blockPresets": {
+          "args": [
+            "string"
+          ],
+          "returns": "string[]"
+        },
+        "categoryBlocks": {
+          "args": [
+            "string",
+            "boolean"
+          ],
+          "returns": "string[]"
+        },
+        "categoryBlocksFlags": {
+          "args": [
+            "string",
+            "integer"
+          ],
+          "returns": "integer[]"
+        },
+        "categoryOfBlock": {
+          "args": [
+            "string"
+          ],
+          "returns": "string"
+        },
+        "createPreset": {
+          "args": [
+            "string",
+            "integer",
+            "string",
+            "boolean"
+          ],
+          "returns": "boolean"
+        },
+        "deletePreset": {
+          "args": [
+            "string",
+            "string"
+          ],
+          "returns": "boolean"
+        },
+        "deserializeBlock": {
+          "args": [
+            "string",
+            "integer",
+            "string"
+          ],
+          "returns": "void"
+        },
+        "loadBlockPreset": {
+          "args": [
+            "string",
+            "string",
+            "integer"
+          ],
+          "returns": "boolean"
+        },
+        "renamePreset": {
+          "args": [
+            "string",
+            "string",
+            "string"
+          ],
+          "returns": "boolean"
+        },
+        "serializeBlock": {
+          "args": [
+            "string",
+            "integer"
+          ],
+          "returns": "string"
+        }
+      },
+      "properties": {
+        "BlockSelectorCategories": {
+          "items": "string",
+          "type": "array"
+        },
+        "BlockSelectorCategoriesForDisplay": {
+          "items": "string",
+          "type": "array"
+        },
+        "ModuleTypes": {
+          "items": "string",
+          "type": "array"
+        }
+      }
+    },
+    "/Evil/API/FileAccess": {
+      "methods": {
+        "ls": {
+          "args": [
+            "string",
+            "integer"
+          ],
+          "returns": "string[]"
+        }
+      },
+      "properties": {}
+    },
+    "/Evil/API/RigSaveDialog": {
+      "methods": {
+        "cancel": {
+          "args": [],
+          "returns": "void"
+        },
+        "discard": {
+          "args": [],
+          "returns": "boolean"
+        },
+        "save": {
+          "args": [],
+          "returns": "boolean"
+        },
+        "saveRigAs": {
+          "args": [
+            "string"
+          ],
+          "returns": "boolean"
+        }
+      },
+      "properties": {
+        "canSaveNewRig": {
+          "type": "boolean"
+        },
+        "displayDialog": {
+          "type": "boolean"
+        }
+      }
+    },
+    "/Evil/API/Rigs": {
+      "methods": {
+        "canSaveNewRig": {
+          "args": [],
+          "returns": "boolean"
+        },
+        "deleteRig": {
+          "args": [
+            "string"
+          ],
+          "returns": "boolean"
+        },
+        "getSortIsAscending": {
+          "args": [],
+          "returns": "boolean"
+        },
+        "getSortMode": {
+          "args": [],
+          "returns": "integer"
+        },
+        "loadRig": {
+          "args": [
+            "string",
+            "string"
+          ],
+          "returns": "boolean"
+        },
+        "loadRigConfirm": {
+          "args": [
+            "string",
+            "string"
+          ],
+          "returns": "boolean"
+        },
+        "makeNewRig": {
+          "args": [
+            "integer"
+          ],
+          "returns": "boolean"
+        },
+        "makeNewRigConfirm": {
+          "args": [
+            "integer"
+          ],
+          "returns": "boolean"
+        },
+        "renameLoadedRig": {
+          "args": [
+            "string"
+          ],
+          "returns": "boolean"
+        },
+        "renameRig": {
+          "args": [
+            "string",
+            "string"
+          ],
+          "returns": "boolean"
+        },
+        "saveRig": {
+          "args": [],
+          "returns": "boolean"
+        },
+        "saveRigAs": {
+          "args": [
+            "string",
+            "integer"
+          ],
+          "returns": "boolean"
+        },
+        "setNameFilter": {
+          "args": [
+            "string"
+          ],
+          "returns": "boolean"
+        },
+        "sortColor": {
+          "args": [
+            "boolean"
+          ],
+          "returns": "boolean"
+        },
+        "sortDate": {
+          "args": [
+            "boolean"
+          ],
+          "returns": "boolean"
+        },
+        "sortName": {
+          "args": [
+            "boolean"
+          ],
+          "returns": "boolean"
+        },
+        "sortOrder": {
+          "args": [
+            "boolean"
+          ],
+          "returns": "boolean"
+        }
+      },
+      "properties": {
+        "AllRigColors": {
+          "items": "integer",
+          "readOnly": true,
+          "type": "array"
+        },
+        "AllRigIds": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        },
+        "AllRigNames": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        },
+        "RigColors": {
+          "items": "integer",
+          "readOnly": true,
+          "type": "array"
+        },
+        "RigIds": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        },
+        "RigNames": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        },
+        "RigSrIds": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        },
+        "availableProgMIDICC": {
+          "items": "integer",
+          "readOnly": true,
+          "type": "array"
+        },
+        "dirty": {
+          "type": "boolean"
+        },
+        "hasAltOut": {
+          "readOnly": true,
+          "type": "boolean"
+        },
+        "hasExtAmp": {
+          "readOnly": true,
+          "type": "boolean"
+        },
+        "hasExternalStorage": {
+          "readOnly": true,
+          "type": "boolean"
+        },
+        "hasSeperateOutput": {
+          "readOnly": true,
+          "type": "boolean"
+        },
+        "hasSongView": {
+          "readOnly": true,
+          "type": "boolean"
+        },
+        "hasVocals": {
+          "readOnly": true,
+          "type": "boolean"
+        },
+        "is4Inch": {
+          "readOnly": true,
+          "type": "boolean"
+        },
+        "loadedColor": {
+          "max": 2147483647,
+          "min": -2147483648,
+          "type": "integer"
+        },
+        "loadedID": {
+          "readOnly": true,
+          "type": "string"
+        },
+        "loadedName": {
+          "readOnly": true,
+          "type": "string"
+        },
+        "loadedProgMIDICC": {
+          "max": 2147483647,
+          "min": -2147483648,
+          "type": "integer"
+        },
+        "loadedSrID": {
+          "readOnly": true,
+          "type": "string"
+        },
+        "product": {
+          "readOnly": true,
+          "type": "string"
+        },
+        "usesCloudStagingEnv": {
+          "readOnly": true,
+          "type": "boolean"
+        }
+      }
+    },
+    "/Evil/API/Setlists": {
+      "methods": {
+        "deleteRigFromCloudSetlist": {
+          "args": [
+            "string"
+          ],
+          "returns": "boolean"
+        },
+        "deleteSetlist": {
+          "args": [
+            "string"
+          ],
+          "returns": "boolean"
+        },
+        "deleteSetlistRig": {
+          "args": [
+            "string"
+          ],
+          "returns": "boolean"
+        },
+        "getSetlist": {
+          "args": [
+            "string"
+          ],
+          "returns": "string"
+        },
+        "loadSetlist": {
+          "args": [
+            "string",
+            "boolean"
+          ],
+          "returns": "boolean"
+        },
+        "numSetlistsContainingRig": {
+          "args": [
+            "string"
+          ],
+          "returns": "integer"
+        },
+        "renameSetlist": {
+          "args": [
+            "string",
+            "string"
+          ],
+          "returns": "boolean"
+        },
+        "saveSetlist": {
+          "args": [
+            "string",
+            "string"
+          ],
+          "returns": "string"
+        }
+      },
+      "properties": {
+        "SetlistCounts": {
+          "items": "integer",
+          "readOnly": true,
+          "type": "array"
+        },
+        "SetlistIds": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        },
+        "SetlistNames": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        },
+        "loadedID": {
+          "readOnly": true,
+          "type": "string"
+        },
+        "loadedName": {
+          "readOnly": true,
+          "type": "string"
+        }
+      }
+    },
+    "/Evil/API/Tone3000": {
+      "methods": {
+        "completeLogin": {
+          "args": [
+            "string"
+          ],
+          "returns": "string"
+        },
+        "downloadModelForDemo": {
+          "args": [
+            "integer",
+            "string",
+            "string"
+          ],
+          "returns": "string"
+        },
+        "downloadModelToDevice": {
+          "args": [
+            "integer",
+            "string",
+            "string"
+          ],
+          "returns": "string"
+        },
+        "fetchModels": {
+          "args": [
+            "string"
+          ],
+          "returns": "string"
+        },
+        "getCurrentUser": {
+          "args": [],
+          "returns": "string"
+        },
+        "logout": {
+          "args": [],
+          "returns": "boolean"
+        },
+        "searchTones": {
+          "args": [
+            "string"
+          ],
+          "returns": "string"
+        },
+        "startDemo": {
+          "args": [
+            "string"
+          ],
+          "returns": "string"
+        },
+        "startLogin": {
+          "args": [],
+          "returns": "boolean"
+        },
+        "startLoginGetAuthUrl": {
+          "args": [],
+          "returns": "string"
+        },
+        "stopDemo": {
+          "args": [],
+          "returns": "boolean"
+        }
+      },
+      "properties": {
+        "authUrl": {
+          "readOnly": true,
+          "type": "string"
+        },
+        "isLoggedIn": {
+          "readOnly": true,
+          "type": "boolean"
+        },
+        "loginStep": {
+          "max": 2147483647,
+          "min": -2147483648,
+          "readOnly": true,
+          "type": "integer"
+        },
+        "searchInProgress": {
+          "readOnly": true,
+          "type": "boolean"
+        }
+      }
+    },
+    "/Evil/Cloud/Master": {
+      "methods": {
+        "deleteItem": {
+          "args": [
+            "string"
+          ],
+          "returns": "void"
+        },
+        "downloadClone": {
+          "args": [
+            "string",
+            "string"
+          ],
+          "returns": "boolean"
+        },
+        "downloadRig": {
+          "args": [
+            "string",
+            "string"
+          ],
+          "returns": "boolean"
+        },
+        "getAmpCloneCountByID": {
+          "args": [
+            "string"
+          ],
+          "returns": "integer"
+        },
+        "getIRCountByID": {
+          "args": [
+            "string"
+          ],
+          "returns": "integer"
+        },
+        "getRigHasPresetAttachments": {
+          "args": [
+            "string"
+          ],
+          "returns": "boolean"
+        },
+        "getRigType": {
+          "args": [
+            "string"
+          ],
+          "returns": "string"
+        },
+        "logout": {
+          "args": [],
+          "returns": "void"
+        },
+        "requestGet": {
+          "args": [
+            "string",
+            "string",
+            "string[]",
+            "string[]"
+          ],
+          "returns": "string"
+        },
+        "requestPost": {
+          "args": [
+            "string",
+            "string",
+            "string"
+          ],
+          "returns": "boolean"
+        },
+        "requestUserCodeForLogin": {
+          "args": [],
+          "returns": "void"
+        },
+        "startCloneDemo": {
+          "args": [
+            "string"
+          ],
+          "returns": "void"
+        },
+        "startDemo": {
+          "args": [
+            "string"
+          ],
+          "returns": "void"
+        },
+        "stopDemo": {
+          "args": [],
+          "returns": "void"
+        },
+        "uploadClone": {
+          "args": [
+            "string",
+            "string"
+          ],
+          "returns": "boolean"
+        },
+        "uploadRig": {
+          "args": [
+            "string",
+            "string"
+          ],
+          "returns": "boolean"
+        }
+      },
+      "properties": {
+        "demoLoaded": {
+          "readOnly": true,
+          "type": "string"
+        },
+        "demoLoading": {
+          "readOnly": true,
+          "type": "string"
+        },
+        "include_release_types": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        },
+        "isloggedIn": {
+          "readOnly": true,
+          "type": "boolean"
+        },
+        "loginInProgress": {
+          "readOnly": true,
+          "type": "boolean"
+        },
+        "release_type": {
+          "readOnly": true,
+          "type": "string"
+        },
+        "rigUploading": {
+          "readOnly": true,
+          "type": "boolean"
+        },
+        "unsupported_capabilities": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        },
+        "urlForLogin": {
+          "readOnly": true,
+          "type": "string"
+        },
+        "urlForProfile": {
+          "readOnly": true,
+          "type": "string"
+        },
+        "userCodeForLogin": {
+          "readOnly": true,
+          "type": "string"
+        }
+      }
+    },
+    "/Evil/Engine/AudioCtrl/Input": {
+      "methods": {},
+      "properties": {
+        "TunerOn": {
+          "default": false,
+          "type": "boolean"
+        }
+      }
+    },
+    "/Evil/Engine/AudioCtrl/Tuner": {
+      "methods": {},
+      "properties": {
+        "TunerMuting": {
+          "type": "boolean"
+        },
+        "labels": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        },
+        "order": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        }
+      }
+    },
+    "/Evil/Engine/CPUMeter": {
+      "methods": {},
+      "properties": {
+        "CPUTimeSmoothed": {
+          "default": 0,
+          "format": "%.0f %%",
+          "grid": 1,
+          "max": 200,
+          "min": 0,
+          "type": "number"
+        }
+      }
+    },
+    "/Evil/Engine/DrumsCtrl": {
+      "methods": {
+        "createPreset": {
+          "args": [
+            "string"
+          ],
+          "returns": "boolean"
+        },
+        "deletePreset": {
+          "args": [
+            "string"
+          ],
+          "returns": "boolean"
+        },
+        "drumsPageClosed": {
+          "args": [],
+          "returns": "void"
+        },
+        "drumsPageOpened": {
+          "args": [],
+          "returns": "void"
+        },
+        "extractImg": {
+          "args": [
+            "string"
+          ],
+          "returns": "string"
+        },
+        "loadPreset": {
+          "args": [
+            "string"
+          ],
+          "returns": "boolean"
+        },
+        "playAccent": {
+          "args": [],
+          "returns": "void"
+        },
+        "playBridge": {
+          "args": [],
+          "returns": "void"
+        },
+        "playFill": {
+          "args": [],
+          "returns": "void"
+        },
+        "playOutro": {
+          "args": [],
+          "returns": "void"
+        },
+        "presets": {
+          "args": [],
+          "returns": "string[]"
+        },
+        "renamePreset": {
+          "args": [
+            "string",
+            "string"
+          ],
+          "returns": "boolean"
+        },
+        "restart": {
+          "args": [],
+          "returns": "void"
+        },
+        "saveCurrentPreset": {
+          "args": [],
+          "returns": "boolean"
+        },
+        "stopAccent": {
+          "args": [],
+          "returns": "void"
+        },
+        "toggleMute": {
+          "args": [],
+          "returns": "void"
+        },
+        "togglePlay": {
+          "args": [],
+          "returns": "void"
+        }
+      },
+      "properties": {
+        "AccQuantise": {
+          "default": true,
+          "type": "boolean"
+        },
+        "AccentLevel": {
+          "default": 1,
+          "format": "%.0f %%",
+          "grid": 1,
+          "max": 100,
+          "min": 0,
+          "type": "number"
+        },
+        "AccentOneshot": {
+          "default": true,
+          "type": "boolean"
+        },
+        "AccentSel": {
+          "max": 6,
+          "min": 0,
+          "strings": [
+            "Crash 1",
+            "Crash 2",
+            "Crash 1+2",
+            "Splash",
+            "Kick & C1",
+            "Kick & C2",
+            "Open HH"
+          ],
+          "type": "integer"
+        },
+        "AutoFill": {
+          "default": false,
+          "type": "boolean"
+        },
+        "AutoFillRate": {
+          "max": 14,
+          "min": 0,
+          "strings": [
+            "2",
+            "3",
+            "4",
+            "5",
+            "6",
+            "7",
+            "8",
+            "9",
+            "10",
+            "11",
+            "12",
+            "13",
+            "14",
+            "15",
+            "16"
+          ],
+          "type": "integer"
+        },
+        "AutoPedal": {
+          "default": false,
+          "type": "boolean"
+        },
+        "AutoTempo": {
+          "default": true,
+          "type": "boolean"
+        },
+        "Colour": {
+          "max": 13,
+          "min": 0,
+          "type": "integer"
+        },
+        "CountIn": {
+          "default": true,
+          "type": "boolean"
+        },
+        "CymbVol": {
+          "default": 1,
+          "format": "%.0f %%",
+          "grid": 1,
+          "max": 100,
+          "min": 0,
+          "type": "number"
+        },
+        "Drive": {
+          "default": 0,
+          "format": "%.0f %%",
+          "grid": 1,
+          "max": 100,
+          "min": 0,
+          "type": "number"
+        },
+        "Fill1Alwd": {
+          "default": true,
+          "type": "boolean"
+        },
+        "Fill2Alwd": {
+          "default": true,
+          "type": "boolean"
+        },
+        "Fill3Alwd": {
+          "default": true,
+          "type": "boolean"
+        },
+        "Fill4Alwd": {
+          "default": true,
+          "type": "boolean"
+        },
+        "Fill5Alwd": {
+          "default": true,
+          "type": "boolean"
+        },
+        "Fill6Alwd": {
+          "default": true,
+          "type": "boolean"
+        },
+        "Fill7Alwd": {
+          "default": true,
+          "type": "boolean"
+        },
+        "Fill8Alwd": {
+          "default": true,
+          "type": "boolean"
+        },
+        "FillMode": {
+          "max": 9,
+          "min": 0,
+          "strings": [
+            "Rnd-Rob",
+            "Random",
+            "1",
+            "2",
+            "3",
+            "4",
+            "5",
+            "6",
+            "7",
+            "8"
+          ],
+          "type": "integer"
+        },
+        "FillModeList": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        },
+        "Groove": {
+          "max": 3,
+          "min": 0,
+          "strings": [
+            "1/16 Swing",
+            "1/8 Swing",
+            "1/4 Swing",
+            "Unsteady"
+          ],
+          "type": "integer"
+        },
+        "GrooveDepth": {
+          "default": 0,
+          "format": "%.0f %%",
+          "grid": 1,
+          "max": 100,
+          "min": 0,
+          "type": "number"
+        },
+        "Intensity": {
+          "default": 0.5,
+          "format": "%.0f %%",
+          "grid": 1,
+          "max": 100,
+          "min": -100,
+          "type": "number"
+        },
+        "KickVol": {
+          "default": 1,
+          "format": "%.0f %%",
+          "grid": 1,
+          "max": 100,
+          "min": 0,
+          "type": "number"
+        },
+        "Kit": {
+          "type": "string"
+        },
+        "KitList": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        },
+        "Length": {
+          "default": 1,
+          "format": "%.0f %%",
+          "grid": 1,
+          "max": 100,
+          "min": 0,
+          "type": "number"
+        },
+        "LoadedPreset": {
+          "fileType": 14,
+          "startPath": "Drum Machine/Presets",
+          "type": "string"
+        },
+        "LooperFSIndex": {
+          "max": 5,
+          "min": 0,
+          "strings": [
+            "0",
+            "1",
+            "2",
+            "3",
+            "4",
+            "5"
+          ],
+          "type": "integer"
+        },
+        "MissingKit": {
+          "type": "string"
+        },
+        "Mode": {
+          "max": 2,
+          "min": 0,
+          "strings": [
+            "Bridge",
+            "Fill",
+            "Fill Hold"
+          ],
+          "type": "integer"
+        },
+        "PartInfo": {
+          "type": "string"
+        },
+        "Reverb": {
+          "default": 0.10000000149011612,
+          "format": "%.0f %%",
+          "grid": 1,
+          "max": 100,
+          "min": 0,
+          "type": "number"
+        },
+        "SnareVol": {
+          "default": 1,
+          "format": "%.0f %%",
+          "grid": 1,
+          "max": 100,
+          "min": 0,
+          "type": "number"
+        },
+        "StyleList": {
+          "max": 14,
+          "min": 0,
+          "strings": [
+            "Blues",
+            "Country",
+            "Dance",
+            "Funk",
+            "Jazz",
+            "Latin",
+            "Metal F",
+            "Metal S",
+            "Pop",
+            "Punk",
+            "Reggae",
+            "Rock F",
+            "Rock M",
+            "Rock S",
+            "Spares"
+          ],
+          "type": "integer"
+        },
+        "StyleVari": {
+          "type": "string"
+        },
+        "StyleVariList": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        },
+        "Tempo": {
+          "default": 0.5,
+          "format": "%.2f BPM",
+          "grid": 0.009999999776482582,
+          "max": 240,
+          "min": 30,
+          "type": "number"
+        },
+        "Timbre": {
+          "default": 0.5,
+          "format": "%.0f %%",
+          "grid": 1,
+          "max": 100,
+          "min": -100,
+          "type": "number"
+        },
+        "TomVol": {
+          "default": 1,
+          "format": "%.0f %%",
+          "grid": 1,
+          "max": 100,
+          "min": 0,
+          "type": "number"
+        },
+        "Tune": {
+          "default": 0.5,
+          "format": "%.0f %%",
+          "grid": 1,
+          "max": 100,
+          "min": -100,
+          "type": "number"
+        },
+        "Vol": {
+          "default": 0.7070000171661377,
+          "format": "%.0f %%",
+          "grid": 1,
+          "max": 100,
+          "min": 0,
+          "type": "number"
+        },
+        "barCount": {
+          "max": 2147483647,
+          "min": -2147483648,
+          "readOnly": true,
+          "type": "integer"
+        },
+        "beatCount": {
+          "max": 2147483647,
+          "min": -2147483648,
+          "readOnly": true,
+          "type": "integer"
+        },
+        "currentBar": {
+          "max": 2147483647,
+          "min": -2147483648,
+          "readOnly": true,
+          "type": "integer"
+        },
+        "currentBeat": {
+          "max": 2147483647,
+          "min": -2147483648,
+          "readOnly": true,
+          "type": "integer"
+        },
+        "isFillEngaged": {
+          "max": 2147483647,
+          "min": -2147483648,
+          "readOnly": true,
+          "type": "integer"
+        },
+        "isMuted": {
+          "max": 2147483647,
+          "min": -2147483648,
+          "readOnly": true,
+          "type": "integer"
+        },
+        "isPlaying": {
+          "max": 2147483647,
+          "min": -2147483648,
+          "readOnly": true,
+          "type": "integer"
+        }
+      }
+    },
+    "/Evil/Engine/FFTCtrl": {
+      "methods": {},
+      "properties": {
+        "TunerCents": {
+          "default": 0.5,
+          "format": "%.1f Cents",
+          "grid": 0.10000000149011612,
+          "max": 100,
+          "min": -100,
+          "type": "number"
+        },
+        "TunerLow": {
+          "default": false,
+          "strings": [
+            "Guitar",
+            "Bass"
+          ],
+          "type": "boolean"
+        },
+        "TunerRef": {
+          "max": 480,
+          "min": 410,
+          "type": "integer"
+        },
+        "TunerString": {
+          "type": "string"
+        }
+      }
+    },
+    "/Evil/Engine/FootSwitch": {
+      "methods": {
+        "createNewSceneState": {
+          "args": [
+            "integer",
+            "integer"
+          ],
+          "returns": "void"
+        },
+        "moveAssignment": {
+          "args": [
+            "integer",
+            "integer"
+          ],
+          "returns": "boolean"
+        },
+        "operationEnableList": {
+          "args": [
+            "integer",
+            "string"
+          ],
+          "returns": "boolean[]"
+        },
+        "operationList": {
+          "args": [
+            "integer",
+            "string"
+          ],
+          "returns": "string[]"
+        }
+      },
+      "properties": {
+        "AnySwitchDoubling": {
+          "default": false,
+          "strings": [
+            "N",
+            "Y"
+          ],
+          "type": "boolean"
+        },
+        "FootSwitchColour1": {
+          "max": 13,
+          "min": -1,
+          "type": "integer"
+        },
+        "FootSwitchColour2": {
+          "max": 13,
+          "min": -1,
+          "type": "integer"
+        },
+        "FootSwitchColour3": {
+          "max": 13,
+          "min": -1,
+          "type": "integer"
+        },
+        "FootSwitchColour4": {
+          "max": 13,
+          "min": -1,
+          "type": "integer"
+        },
+        "FootSwitchColour5": {
+          "max": 13,
+          "min": -1,
+          "type": "integer"
+        },
+        "FootSwitchColour6": {
+          "max": 13,
+          "min": -1,
+          "type": "integer"
+        },
+        "FootSwitchOn1": {
+          "type": "boolean"
+        },
+        "FootSwitchOn2": {
+          "type": "boolean"
+        },
+        "FootSwitchOn3": {
+          "type": "boolean"
+        },
+        "FootSwitchOn4": {
+          "type": "boolean"
+        },
+        "FootSwitchOn5": {
+          "type": "boolean"
+        },
+        "FootSwitchOn6": {
+          "type": "boolean"
+        },
+        "FootSwitchText1": {
+          "type": "string"
+        },
+        "FootSwitchText2": {
+          "type": "string"
+        },
+        "FootSwitchText3": {
+          "type": "string"
+        },
+        "FootSwitchText4": {
+          "type": "string"
+        },
+        "FootSwitchText5": {
+          "type": "string"
+        },
+        "FootSwitchText6": {
+          "type": "string"
+        },
+        "FootSwitchTextEditable1": {
+          "default": true,
+          "type": "boolean"
+        },
+        "FootSwitchTextEditable2": {
+          "default": true,
+          "type": "boolean"
+        },
+        "FootSwitchTextEditable3": {
+          "default": true,
+          "type": "boolean"
+        },
+        "FootSwitchTextEditable4": {
+          "default": true,
+          "type": "boolean"
+        },
+        "FootSwitchTextEditable5": {
+          "default": true,
+          "type": "boolean"
+        },
+        "FootSwitchTextEditable6": {
+          "default": true,
+          "type": "boolean"
+        },
+        "FootswitchHeld1": {
+          "default": false,
+          "strings": [
+            "Released",
+            "Held"
+          ],
+          "type": "boolean"
+        },
+        "FootswitchHeld2": {
+          "default": false,
+          "strings": [
+            "Released",
+            "Held"
+          ],
+          "type": "boolean"
+        },
+        "FootswitchHeld3": {
+          "default": false,
+          "strings": [
+            "Released",
+            "Held"
+          ],
+          "type": "boolean"
+        },
+        "FootswitchHeld4": {
+          "default": false,
+          "strings": [
+            "Released",
+            "Held"
+          ],
+          "type": "boolean"
+        },
+        "FootswitchHeld5": {
+          "default": false,
+          "strings": [
+            "Released",
+            "Held"
+          ],
+          "type": "boolean"
+        },
+        "FootswitchHeld6": {
+          "default": false,
+          "strings": [
+            "Released",
+            "Held"
+          ],
+          "type": "boolean"
+        },
+        "LastScene": {
+          "max": 5,
+          "min": -1,
+          "type": "integer"
+        },
+        "LastSceneState": {
+          "max": 1,
+          "min": 0,
+          "type": "integer"
+        },
+        "MacroColour1": {
+          "max": 13,
+          "min": 0,
+          "type": "integer"
+        },
+        "MacroColour2": {
+          "max": 13,
+          "min": 0,
+          "type": "integer"
+        },
+        "MacroColour3": {
+          "max": 13,
+          "min": 0,
+          "type": "integer"
+        },
+        "MacroColour4": {
+          "max": 13,
+          "min": 0,
+          "type": "integer"
+        },
+        "MacroColour5": {
+          "max": 13,
+          "min": 0,
+          "type": "integer"
+        },
+        "MacroColour6": {
+          "max": 13,
+          "min": 0,
+          "type": "integer"
+        },
+        "MetronomeColour": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        },
+        "ModeNew1": {
+          "max": 2,
+          "min": 0,
+          "strings": [
+            "Toggle",
+            "Hold",
+            "Scene"
+          ],
+          "type": "integer"
+        },
+        "ModeNew2": {
+          "max": 2,
+          "min": 0,
+          "strings": [
+            "Toggle",
+            "Hold",
+            "Scene"
+          ],
+          "type": "integer"
+        },
+        "ModeNew3": {
+          "max": 2,
+          "min": 0,
+          "strings": [
+            "Toggle",
+            "Hold",
+            "Scene"
+          ],
+          "type": "integer"
+        },
+        "ModeNew4": {
+          "max": 2,
+          "min": 0,
+          "strings": [
+            "Toggle",
+            "Hold",
+            "Scene"
+          ],
+          "type": "integer"
+        },
+        "ModeNew5": {
+          "max": 2,
+          "min": 0,
+          "strings": [
+            "Toggle",
+            "Hold",
+            "Scene"
+          ],
+          "type": "integer"
+        },
+        "ModeNew6": {
+          "max": 2,
+          "min": 0,
+          "strings": [
+            "Toggle",
+            "Hold",
+            "Scene"
+          ],
+          "type": "integer"
+        },
+        "ModeSkipHold1": {
+          "default": false,
+          "type": "boolean"
+        },
+        "ModeSkipHold2": {
+          "default": false,
+          "type": "boolean"
+        },
+        "ModeSkipHold3": {
+          "default": false,
+          "type": "boolean"
+        },
+        "ModeSkipHold4": {
+          "default": false,
+          "type": "boolean"
+        },
+        "ModeSkipHold5": {
+          "default": false,
+          "type": "boolean"
+        },
+        "ModeSkipHold6": {
+          "default": false,
+          "type": "boolean"
+        },
+        "Module1": {
+          "type": "string"
+        },
+        "Module2": {
+          "type": "string"
+        },
+        "Module3": {
+          "type": "string"
+        },
+        "Module4": {
+          "type": "string"
+        },
+        "Module5": {
+          "type": "string"
+        },
+        "Module6": {
+          "type": "string"
+        },
+        "ModuleList1": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        },
+        "ModuleList2": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        },
+        "ModuleList3": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        },
+        "ModuleList4": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        },
+        "ModuleList5": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        },
+        "ModuleList6": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        },
+        "Operation1": {
+          "type": "string"
+        },
+        "Operation2": {
+          "type": "string"
+        },
+        "Operation3": {
+          "type": "string"
+        },
+        "Operation4": {
+          "type": "string"
+        },
+        "Operation5": {
+          "type": "string"
+        },
+        "Operation6": {
+          "type": "string"
+        },
+        "Scene1Slot10Preset": {
+          "type": "string"
+        },
+        "Scene1Slot11Preset": {
+          "type": "string"
+        },
+        "Scene1Slot12Preset": {
+          "type": "string"
+        },
+        "Scene1Slot13Preset": {
+          "type": "string"
+        },
+        "Scene1Slot14Preset": {
+          "type": "string"
+        },
+        "Scene1Slot1Preset": {
+          "type": "string"
+        },
+        "Scene1Slot2Preset": {
+          "type": "string"
+        },
+        "Scene1Slot3Preset": {
+          "type": "string"
+        },
+        "Scene1Slot4Preset": {
+          "type": "string"
+        },
+        "Scene1Slot5Preset": {
+          "type": "string"
+        },
+        "Scene1Slot6Preset": {
+          "type": "string"
+        },
+        "Scene1Slot7Preset": {
+          "type": "string"
+        },
+        "Scene1Slot8Preset": {
+          "type": "string"
+        },
+        "Scene1Slot9Preset": {
+          "type": "string"
+        },
+        "Scene1_10_Effect": {
+          "type": "string"
+        },
+        "Scene1_10_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene1_11_Effect": {
+          "type": "string"
+        },
+        "Scene1_11_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene1_12_Effect": {
+          "type": "string"
+        },
+        "Scene1_12_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene1_13_Effect": {
+          "type": "string"
+        },
+        "Scene1_13_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene1_14_Effect": {
+          "type": "string"
+        },
+        "Scene1_14_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene1_1_Effect": {
+          "type": "string"
+        },
+        "Scene1_1_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene1_2_Effect": {
+          "type": "string"
+        },
+        "Scene1_2_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene1_3_Effect": {
+          "type": "string"
+        },
+        "Scene1_3_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene1_4_Effect": {
+          "type": "string"
+        },
+        "Scene1_4_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene1_5_Effect": {
+          "type": "string"
+        },
+        "Scene1_5_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene1_6_Effect": {
+          "type": "string"
+        },
+        "Scene1_6_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene1_7_Effect": {
+          "type": "string"
+        },
+        "Scene1_7_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene1_8_Effect": {
+          "type": "string"
+        },
+        "Scene1_8_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene1_9_Effect": {
+          "type": "string"
+        },
+        "Scene1_9_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene2Slot10Preset": {
+          "type": "string"
+        },
+        "Scene2Slot11Preset": {
+          "type": "string"
+        },
+        "Scene2Slot12Preset": {
+          "type": "string"
+        },
+        "Scene2Slot13Preset": {
+          "type": "string"
+        },
+        "Scene2Slot14Preset": {
+          "type": "string"
+        },
+        "Scene2Slot1Preset": {
+          "type": "string"
+        },
+        "Scene2Slot2Preset": {
+          "type": "string"
+        },
+        "Scene2Slot3Preset": {
+          "type": "string"
+        },
+        "Scene2Slot4Preset": {
+          "type": "string"
+        },
+        "Scene2Slot5Preset": {
+          "type": "string"
+        },
+        "Scene2Slot6Preset": {
+          "type": "string"
+        },
+        "Scene2Slot7Preset": {
+          "type": "string"
+        },
+        "Scene2Slot8Preset": {
+          "type": "string"
+        },
+        "Scene2Slot9Preset": {
+          "type": "string"
+        },
+        "Scene2_10_Effect": {
+          "type": "string"
+        },
+        "Scene2_10_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene2_11_Effect": {
+          "type": "string"
+        },
+        "Scene2_11_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene2_12_Effect": {
+          "type": "string"
+        },
+        "Scene2_12_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene2_13_Effect": {
+          "type": "string"
+        },
+        "Scene2_13_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene2_14_Effect": {
+          "type": "string"
+        },
+        "Scene2_14_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene2_1_Effect": {
+          "type": "string"
+        },
+        "Scene2_1_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene2_2_Effect": {
+          "type": "string"
+        },
+        "Scene2_2_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene2_3_Effect": {
+          "type": "string"
+        },
+        "Scene2_3_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene2_4_Effect": {
+          "type": "string"
+        },
+        "Scene2_4_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene2_5_Effect": {
+          "type": "string"
+        },
+        "Scene2_5_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene2_6_Effect": {
+          "type": "string"
+        },
+        "Scene2_6_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene2_7_Effect": {
+          "type": "string"
+        },
+        "Scene2_7_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene2_8_Effect": {
+          "type": "string"
+        },
+        "Scene2_8_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene2_9_Effect": {
+          "type": "string"
+        },
+        "Scene2_9_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene3Slot10Preset": {
+          "type": "string"
+        },
+        "Scene3Slot11Preset": {
+          "type": "string"
+        },
+        "Scene3Slot12Preset": {
+          "type": "string"
+        },
+        "Scene3Slot13Preset": {
+          "type": "string"
+        },
+        "Scene3Slot14Preset": {
+          "type": "string"
+        },
+        "Scene3Slot1Preset": {
+          "type": "string"
+        },
+        "Scene3Slot2Preset": {
+          "type": "string"
+        },
+        "Scene3Slot3Preset": {
+          "type": "string"
+        },
+        "Scene3Slot4Preset": {
+          "type": "string"
+        },
+        "Scene3Slot5Preset": {
+          "type": "string"
+        },
+        "Scene3Slot6Preset": {
+          "type": "string"
+        },
+        "Scene3Slot7Preset": {
+          "type": "string"
+        },
+        "Scene3Slot8Preset": {
+          "type": "string"
+        },
+        "Scene3Slot9Preset": {
+          "type": "string"
+        },
+        "Scene3_10_Effect": {
+          "type": "string"
+        },
+        "Scene3_10_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene3_11_Effect": {
+          "type": "string"
+        },
+        "Scene3_11_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene3_12_Effect": {
+          "type": "string"
+        },
+        "Scene3_12_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene3_13_Effect": {
+          "type": "string"
+        },
+        "Scene3_13_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene3_14_Effect": {
+          "type": "string"
+        },
+        "Scene3_14_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene3_1_Effect": {
+          "type": "string"
+        },
+        "Scene3_1_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene3_2_Effect": {
+          "type": "string"
+        },
+        "Scene3_2_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene3_3_Effect": {
+          "type": "string"
+        },
+        "Scene3_3_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene3_4_Effect": {
+          "type": "string"
+        },
+        "Scene3_4_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene3_5_Effect": {
+          "type": "string"
+        },
+        "Scene3_5_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene3_6_Effect": {
+          "type": "string"
+        },
+        "Scene3_6_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene3_7_Effect": {
+          "type": "string"
+        },
+        "Scene3_7_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene3_8_Effect": {
+          "type": "string"
+        },
+        "Scene3_8_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene3_9_Effect": {
+          "type": "string"
+        },
+        "Scene3_9_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene4Slot10Preset": {
+          "type": "string"
+        },
+        "Scene4Slot11Preset": {
+          "type": "string"
+        },
+        "Scene4Slot12Preset": {
+          "type": "string"
+        },
+        "Scene4Slot13Preset": {
+          "type": "string"
+        },
+        "Scene4Slot14Preset": {
+          "type": "string"
+        },
+        "Scene4Slot1Preset": {
+          "type": "string"
+        },
+        "Scene4Slot2Preset": {
+          "type": "string"
+        },
+        "Scene4Slot3Preset": {
+          "type": "string"
+        },
+        "Scene4Slot4Preset": {
+          "type": "string"
+        },
+        "Scene4Slot5Preset": {
+          "type": "string"
+        },
+        "Scene4Slot6Preset": {
+          "type": "string"
+        },
+        "Scene4Slot7Preset": {
+          "type": "string"
+        },
+        "Scene4Slot8Preset": {
+          "type": "string"
+        },
+        "Scene4Slot9Preset": {
+          "type": "string"
+        },
+        "Scene4_10_Effect": {
+          "type": "string"
+        },
+        "Scene4_10_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene4_11_Effect": {
+          "type": "string"
+        },
+        "Scene4_11_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene4_12_Effect": {
+          "type": "string"
+        },
+        "Scene4_12_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene4_13_Effect": {
+          "type": "string"
+        },
+        "Scene4_13_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene4_14_Effect": {
+          "type": "string"
+        },
+        "Scene4_14_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene4_1_Effect": {
+          "type": "string"
+        },
+        "Scene4_1_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene4_2_Effect": {
+          "type": "string"
+        },
+        "Scene4_2_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene4_3_Effect": {
+          "type": "string"
+        },
+        "Scene4_3_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene4_4_Effect": {
+          "type": "string"
+        },
+        "Scene4_4_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene4_5_Effect": {
+          "type": "string"
+        },
+        "Scene4_5_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene4_6_Effect": {
+          "type": "string"
+        },
+        "Scene4_6_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene4_7_Effect": {
+          "type": "string"
+        },
+        "Scene4_7_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene4_8_Effect": {
+          "type": "string"
+        },
+        "Scene4_8_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene4_9_Effect": {
+          "type": "string"
+        },
+        "Scene4_9_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene5Slot10Preset": {
+          "type": "string"
+        },
+        "Scene5Slot11Preset": {
+          "type": "string"
+        },
+        "Scene5Slot12Preset": {
+          "type": "string"
+        },
+        "Scene5Slot13Preset": {
+          "type": "string"
+        },
+        "Scene5Slot14Preset": {
+          "type": "string"
+        },
+        "Scene5Slot1Preset": {
+          "type": "string"
+        },
+        "Scene5Slot2Preset": {
+          "type": "string"
+        },
+        "Scene5Slot3Preset": {
+          "type": "string"
+        },
+        "Scene5Slot4Preset": {
+          "type": "string"
+        },
+        "Scene5Slot5Preset": {
+          "type": "string"
+        },
+        "Scene5Slot6Preset": {
+          "type": "string"
+        },
+        "Scene5Slot7Preset": {
+          "type": "string"
+        },
+        "Scene5Slot8Preset": {
+          "type": "string"
+        },
+        "Scene5Slot9Preset": {
+          "type": "string"
+        },
+        "Scene5_10_Effect": {
+          "type": "string"
+        },
+        "Scene5_10_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene5_11_Effect": {
+          "type": "string"
+        },
+        "Scene5_11_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene5_12_Effect": {
+          "type": "string"
+        },
+        "Scene5_12_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene5_13_Effect": {
+          "type": "string"
+        },
+        "Scene5_13_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene5_14_Effect": {
+          "type": "string"
+        },
+        "Scene5_14_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene5_1_Effect": {
+          "type": "string"
+        },
+        "Scene5_1_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene5_2_Effect": {
+          "type": "string"
+        },
+        "Scene5_2_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene5_3_Effect": {
+          "type": "string"
+        },
+        "Scene5_3_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene5_4_Effect": {
+          "type": "string"
+        },
+        "Scene5_4_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene5_5_Effect": {
+          "type": "string"
+        },
+        "Scene5_5_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene5_6_Effect": {
+          "type": "string"
+        },
+        "Scene5_6_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene5_7_Effect": {
+          "type": "string"
+        },
+        "Scene5_7_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene5_8_Effect": {
+          "type": "string"
+        },
+        "Scene5_8_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene5_9_Effect": {
+          "type": "string"
+        },
+        "Scene5_9_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene6Slot10Preset": {
+          "type": "string"
+        },
+        "Scene6Slot11Preset": {
+          "type": "string"
+        },
+        "Scene6Slot12Preset": {
+          "type": "string"
+        },
+        "Scene6Slot13Preset": {
+          "type": "string"
+        },
+        "Scene6Slot14Preset": {
+          "type": "string"
+        },
+        "Scene6Slot1Preset": {
+          "type": "string"
+        },
+        "Scene6Slot2Preset": {
+          "type": "string"
+        },
+        "Scene6Slot3Preset": {
+          "type": "string"
+        },
+        "Scene6Slot4Preset": {
+          "type": "string"
+        },
+        "Scene6Slot5Preset": {
+          "type": "string"
+        },
+        "Scene6Slot6Preset": {
+          "type": "string"
+        },
+        "Scene6Slot7Preset": {
+          "type": "string"
+        },
+        "Scene6Slot8Preset": {
+          "type": "string"
+        },
+        "Scene6Slot9Preset": {
+          "type": "string"
+        },
+        "Scene6_10_Effect": {
+          "type": "string"
+        },
+        "Scene6_10_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene6_11_Effect": {
+          "type": "string"
+        },
+        "Scene6_11_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene6_12_Effect": {
+          "type": "string"
+        },
+        "Scene6_12_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene6_13_Effect": {
+          "type": "string"
+        },
+        "Scene6_13_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene6_14_Effect": {
+          "type": "string"
+        },
+        "Scene6_14_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene6_1_Effect": {
+          "type": "string"
+        },
+        "Scene6_1_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene6_2_Effect": {
+          "type": "string"
+        },
+        "Scene6_2_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene6_3_Effect": {
+          "type": "string"
+        },
+        "Scene6_3_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene6_4_Effect": {
+          "type": "string"
+        },
+        "Scene6_4_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene6_5_Effect": {
+          "type": "string"
+        },
+        "Scene6_5_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene6_6_Effect": {
+          "type": "string"
+        },
+        "Scene6_6_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene6_7_Effect": {
+          "type": "string"
+        },
+        "Scene6_7_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene6_8_Effect": {
+          "type": "string"
+        },
+        "Scene6_8_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "Scene6_9_Effect": {
+          "type": "string"
+        },
+        "Scene6_9_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "SceneActive1": {
+          "default": false,
+          "type": "boolean"
+        },
+        "SceneActive2": {
+          "default": false,
+          "type": "boolean"
+        },
+        "SceneActive3": {
+          "default": false,
+          "type": "boolean"
+        },
+        "SceneActive4": {
+          "default": false,
+          "type": "boolean"
+        },
+        "SceneActive5": {
+          "default": false,
+          "type": "boolean"
+        },
+        "SceneActive6": {
+          "default": false,
+          "type": "boolean"
+        },
+        "SceneDoubleSwitch1": {
+          "max": 2,
+          "min": 0,
+          "strings": [
+            "No Change",
+            "A",
+            "B"
+          ],
+          "type": "integer"
+        },
+        "SceneDoubleSwitch2": {
+          "max": 2,
+          "min": 0,
+          "strings": [
+            "No Change",
+            "A",
+            "B"
+          ],
+          "type": "integer"
+        },
+        "SceneDoubleSwitch3": {
+          "max": 2,
+          "min": 0,
+          "strings": [
+            "No Change",
+            "A",
+            "B"
+          ],
+          "type": "integer"
+        },
+        "SceneDoubleSwitch4": {
+          "max": 2,
+          "min": 0,
+          "strings": [
+            "No Change",
+            "A",
+            "B"
+          ],
+          "type": "integer"
+        },
+        "SceneDoubleSwitch5": {
+          "max": 2,
+          "min": 0,
+          "strings": [
+            "No Change",
+            "A",
+            "B"
+          ],
+          "type": "integer"
+        },
+        "SceneDoubleSwitch6": {
+          "max": 2,
+          "min": 0,
+          "strings": [
+            "No Change",
+            "A",
+            "B"
+          ],
+          "type": "integer"
+        },
+        "SceneMIDIOut1": {
+          "type": "string"
+        },
+        "SceneMIDIOut2": {
+          "type": "string"
+        },
+        "SceneMIDIOut3": {
+          "type": "string"
+        },
+        "SceneMIDIOut4": {
+          "type": "string"
+        },
+        "SceneMIDIOut5": {
+          "type": "string"
+        },
+        "SceneMIDIOut6": {
+          "type": "string"
+        },
+        "SceneNumberOfStates1": {
+          "max": 2,
+          "min": 1,
+          "type": "integer"
+        },
+        "SceneNumberOfStates2": {
+          "max": 2,
+          "min": 1,
+          "type": "integer"
+        },
+        "SceneNumberOfStates3": {
+          "max": 2,
+          "min": 1,
+          "type": "integer"
+        },
+        "SceneNumberOfStates4": {
+          "max": 2,
+          "min": 1,
+          "type": "integer"
+        },
+        "SceneNumberOfStates5": {
+          "max": 2,
+          "min": 1,
+          "type": "integer"
+        },
+        "SceneNumberOfStates6": {
+          "max": 2,
+          "min": 1,
+          "type": "integer"
+        },
+        "ScenePathSwitch1": {
+          "max": 2,
+          "min": 0,
+          "strings": [
+            "No Change",
+            "A",
+            "B"
+          ],
+          "type": "integer"
+        },
+        "ScenePathSwitch2": {
+          "max": 2,
+          "min": 0,
+          "strings": [
+            "No Change",
+            "A",
+            "B"
+          ],
+          "type": "integer"
+        },
+        "ScenePathSwitch3": {
+          "max": 2,
+          "min": 0,
+          "strings": [
+            "No Change",
+            "A",
+            "B"
+          ],
+          "type": "integer"
+        },
+        "ScenePathSwitch4": {
+          "max": 2,
+          "min": 0,
+          "strings": [
+            "No Change",
+            "A",
+            "B"
+          ],
+          "type": "integer"
+        },
+        "ScenePathSwitch5": {
+          "max": 2,
+          "min": 0,
+          "strings": [
+            "No Change",
+            "A",
+            "B"
+          ],
+          "type": "integer"
+        },
+        "ScenePathSwitch6": {
+          "max": 2,
+          "min": 0,
+          "strings": [
+            "No Change",
+            "A",
+            "B"
+          ],
+          "type": "integer"
+        },
+        "SceneState1": {
+          "max": 1,
+          "min": 0,
+          "type": "integer"
+        },
+        "SceneState2": {
+          "max": 1,
+          "min": 0,
+          "type": "integer"
+        },
+        "SceneState3": {
+          "max": 1,
+          "min": 0,
+          "type": "integer"
+        },
+        "SceneState4": {
+          "max": 1,
+          "min": 0,
+          "type": "integer"
+        },
+        "SceneState5": {
+          "max": 1,
+          "min": 0,
+          "type": "integer"
+        },
+        "SceneState6": {
+          "max": 1,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2MacroColour1": {
+          "max": 13,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2MacroColour2": {
+          "max": 13,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2MacroColour3": {
+          "max": 13,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2MacroColour4": {
+          "max": 13,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2MacroColour5": {
+          "max": 13,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2MacroColour6": {
+          "max": 13,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene1Slot10Preset": {
+          "type": "string"
+        },
+        "State2Scene1Slot11Preset": {
+          "type": "string"
+        },
+        "State2Scene1Slot12Preset": {
+          "type": "string"
+        },
+        "State2Scene1Slot13Preset": {
+          "type": "string"
+        },
+        "State2Scene1Slot14Preset": {
+          "type": "string"
+        },
+        "State2Scene1Slot1Preset": {
+          "type": "string"
+        },
+        "State2Scene1Slot2Preset": {
+          "type": "string"
+        },
+        "State2Scene1Slot3Preset": {
+          "type": "string"
+        },
+        "State2Scene1Slot4Preset": {
+          "type": "string"
+        },
+        "State2Scene1Slot5Preset": {
+          "type": "string"
+        },
+        "State2Scene1Slot6Preset": {
+          "type": "string"
+        },
+        "State2Scene1Slot7Preset": {
+          "type": "string"
+        },
+        "State2Scene1Slot8Preset": {
+          "type": "string"
+        },
+        "State2Scene1Slot9Preset": {
+          "type": "string"
+        },
+        "State2Scene1_10_Effect": {
+          "type": "string"
+        },
+        "State2Scene1_10_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene1_11_Effect": {
+          "type": "string"
+        },
+        "State2Scene1_11_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene1_12_Effect": {
+          "type": "string"
+        },
+        "State2Scene1_12_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene1_13_Effect": {
+          "type": "string"
+        },
+        "State2Scene1_13_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene1_14_Effect": {
+          "type": "string"
+        },
+        "State2Scene1_14_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene1_1_Effect": {
+          "type": "string"
+        },
+        "State2Scene1_1_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene1_2_Effect": {
+          "type": "string"
+        },
+        "State2Scene1_2_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene1_3_Effect": {
+          "type": "string"
+        },
+        "State2Scene1_3_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene1_4_Effect": {
+          "type": "string"
+        },
+        "State2Scene1_4_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene1_5_Effect": {
+          "type": "string"
+        },
+        "State2Scene1_5_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene1_6_Effect": {
+          "type": "string"
+        },
+        "State2Scene1_6_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene1_7_Effect": {
+          "type": "string"
+        },
+        "State2Scene1_7_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene1_8_Effect": {
+          "type": "string"
+        },
+        "State2Scene1_8_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene1_9_Effect": {
+          "type": "string"
+        },
+        "State2Scene1_9_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene2Slot10Preset": {
+          "type": "string"
+        },
+        "State2Scene2Slot11Preset": {
+          "type": "string"
+        },
+        "State2Scene2Slot12Preset": {
+          "type": "string"
+        },
+        "State2Scene2Slot13Preset": {
+          "type": "string"
+        },
+        "State2Scene2Slot14Preset": {
+          "type": "string"
+        },
+        "State2Scene2Slot1Preset": {
+          "type": "string"
+        },
+        "State2Scene2Slot2Preset": {
+          "type": "string"
+        },
+        "State2Scene2Slot3Preset": {
+          "type": "string"
+        },
+        "State2Scene2Slot4Preset": {
+          "type": "string"
+        },
+        "State2Scene2Slot5Preset": {
+          "type": "string"
+        },
+        "State2Scene2Slot6Preset": {
+          "type": "string"
+        },
+        "State2Scene2Slot7Preset": {
+          "type": "string"
+        },
+        "State2Scene2Slot8Preset": {
+          "type": "string"
+        },
+        "State2Scene2Slot9Preset": {
+          "type": "string"
+        },
+        "State2Scene2_10_Effect": {
+          "type": "string"
+        },
+        "State2Scene2_10_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene2_11_Effect": {
+          "type": "string"
+        },
+        "State2Scene2_11_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene2_12_Effect": {
+          "type": "string"
+        },
+        "State2Scene2_12_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene2_13_Effect": {
+          "type": "string"
+        },
+        "State2Scene2_13_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene2_14_Effect": {
+          "type": "string"
+        },
+        "State2Scene2_14_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene2_1_Effect": {
+          "type": "string"
+        },
+        "State2Scene2_1_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene2_2_Effect": {
+          "type": "string"
+        },
+        "State2Scene2_2_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene2_3_Effect": {
+          "type": "string"
+        },
+        "State2Scene2_3_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene2_4_Effect": {
+          "type": "string"
+        },
+        "State2Scene2_4_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene2_5_Effect": {
+          "type": "string"
+        },
+        "State2Scene2_5_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene2_6_Effect": {
+          "type": "string"
+        },
+        "State2Scene2_6_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene2_7_Effect": {
+          "type": "string"
+        },
+        "State2Scene2_7_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene2_8_Effect": {
+          "type": "string"
+        },
+        "State2Scene2_8_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene2_9_Effect": {
+          "type": "string"
+        },
+        "State2Scene2_9_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene3Slot10Preset": {
+          "type": "string"
+        },
+        "State2Scene3Slot11Preset": {
+          "type": "string"
+        },
+        "State2Scene3Slot12Preset": {
+          "type": "string"
+        },
+        "State2Scene3Slot13Preset": {
+          "type": "string"
+        },
+        "State2Scene3Slot14Preset": {
+          "type": "string"
+        },
+        "State2Scene3Slot1Preset": {
+          "type": "string"
+        },
+        "State2Scene3Slot2Preset": {
+          "type": "string"
+        },
+        "State2Scene3Slot3Preset": {
+          "type": "string"
+        },
+        "State2Scene3Slot4Preset": {
+          "type": "string"
+        },
+        "State2Scene3Slot5Preset": {
+          "type": "string"
+        },
+        "State2Scene3Slot6Preset": {
+          "type": "string"
+        },
+        "State2Scene3Slot7Preset": {
+          "type": "string"
+        },
+        "State2Scene3Slot8Preset": {
+          "type": "string"
+        },
+        "State2Scene3Slot9Preset": {
+          "type": "string"
+        },
+        "State2Scene3_10_Effect": {
+          "type": "string"
+        },
+        "State2Scene3_10_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene3_11_Effect": {
+          "type": "string"
+        },
+        "State2Scene3_11_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene3_12_Effect": {
+          "type": "string"
+        },
+        "State2Scene3_12_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene3_13_Effect": {
+          "type": "string"
+        },
+        "State2Scene3_13_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene3_14_Effect": {
+          "type": "string"
+        },
+        "State2Scene3_14_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene3_1_Effect": {
+          "type": "string"
+        },
+        "State2Scene3_1_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene3_2_Effect": {
+          "type": "string"
+        },
+        "State2Scene3_2_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene3_3_Effect": {
+          "type": "string"
+        },
+        "State2Scene3_3_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene3_4_Effect": {
+          "type": "string"
+        },
+        "State2Scene3_4_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene3_5_Effect": {
+          "type": "string"
+        },
+        "State2Scene3_5_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene3_6_Effect": {
+          "type": "string"
+        },
+        "State2Scene3_6_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene3_7_Effect": {
+          "type": "string"
+        },
+        "State2Scene3_7_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene3_8_Effect": {
+          "type": "string"
+        },
+        "State2Scene3_8_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene3_9_Effect": {
+          "type": "string"
+        },
+        "State2Scene3_9_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene4Slot10Preset": {
+          "type": "string"
+        },
+        "State2Scene4Slot11Preset": {
+          "type": "string"
+        },
+        "State2Scene4Slot12Preset": {
+          "type": "string"
+        },
+        "State2Scene4Slot13Preset": {
+          "type": "string"
+        },
+        "State2Scene4Slot14Preset": {
+          "type": "string"
+        },
+        "State2Scene4Slot1Preset": {
+          "type": "string"
+        },
+        "State2Scene4Slot2Preset": {
+          "type": "string"
+        },
+        "State2Scene4Slot3Preset": {
+          "type": "string"
+        },
+        "State2Scene4Slot4Preset": {
+          "type": "string"
+        },
+        "State2Scene4Slot5Preset": {
+          "type": "string"
+        },
+        "State2Scene4Slot6Preset": {
+          "type": "string"
+        },
+        "State2Scene4Slot7Preset": {
+          "type": "string"
+        },
+        "State2Scene4Slot8Preset": {
+          "type": "string"
+        },
+        "State2Scene4Slot9Preset": {
+          "type": "string"
+        },
+        "State2Scene4_10_Effect": {
+          "type": "string"
+        },
+        "State2Scene4_10_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene4_11_Effect": {
+          "type": "string"
+        },
+        "State2Scene4_11_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene4_12_Effect": {
+          "type": "string"
+        },
+        "State2Scene4_12_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene4_13_Effect": {
+          "type": "string"
+        },
+        "State2Scene4_13_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene4_14_Effect": {
+          "type": "string"
+        },
+        "State2Scene4_14_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene4_1_Effect": {
+          "type": "string"
+        },
+        "State2Scene4_1_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene4_2_Effect": {
+          "type": "string"
+        },
+        "State2Scene4_2_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene4_3_Effect": {
+          "type": "string"
+        },
+        "State2Scene4_3_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene4_4_Effect": {
+          "type": "string"
+        },
+        "State2Scene4_4_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene4_5_Effect": {
+          "type": "string"
+        },
+        "State2Scene4_5_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene4_6_Effect": {
+          "type": "string"
+        },
+        "State2Scene4_6_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene4_7_Effect": {
+          "type": "string"
+        },
+        "State2Scene4_7_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene4_8_Effect": {
+          "type": "string"
+        },
+        "State2Scene4_8_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene4_9_Effect": {
+          "type": "string"
+        },
+        "State2Scene4_9_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene5Slot10Preset": {
+          "type": "string"
+        },
+        "State2Scene5Slot11Preset": {
+          "type": "string"
+        },
+        "State2Scene5Slot12Preset": {
+          "type": "string"
+        },
+        "State2Scene5Slot13Preset": {
+          "type": "string"
+        },
+        "State2Scene5Slot14Preset": {
+          "type": "string"
+        },
+        "State2Scene5Slot1Preset": {
+          "type": "string"
+        },
+        "State2Scene5Slot2Preset": {
+          "type": "string"
+        },
+        "State2Scene5Slot3Preset": {
+          "type": "string"
+        },
+        "State2Scene5Slot4Preset": {
+          "type": "string"
+        },
+        "State2Scene5Slot5Preset": {
+          "type": "string"
+        },
+        "State2Scene5Slot6Preset": {
+          "type": "string"
+        },
+        "State2Scene5Slot7Preset": {
+          "type": "string"
+        },
+        "State2Scene5Slot8Preset": {
+          "type": "string"
+        },
+        "State2Scene5Slot9Preset": {
+          "type": "string"
+        },
+        "State2Scene5_10_Effect": {
+          "type": "string"
+        },
+        "State2Scene5_10_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene5_11_Effect": {
+          "type": "string"
+        },
+        "State2Scene5_11_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene5_12_Effect": {
+          "type": "string"
+        },
+        "State2Scene5_12_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene5_13_Effect": {
+          "type": "string"
+        },
+        "State2Scene5_13_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene5_14_Effect": {
+          "type": "string"
+        },
+        "State2Scene5_14_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene5_1_Effect": {
+          "type": "string"
+        },
+        "State2Scene5_1_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene5_2_Effect": {
+          "type": "string"
+        },
+        "State2Scene5_2_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene5_3_Effect": {
+          "type": "string"
+        },
+        "State2Scene5_3_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene5_4_Effect": {
+          "type": "string"
+        },
+        "State2Scene5_4_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene5_5_Effect": {
+          "type": "string"
+        },
+        "State2Scene5_5_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene5_6_Effect": {
+          "type": "string"
+        },
+        "State2Scene5_6_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene5_7_Effect": {
+          "type": "string"
+        },
+        "State2Scene5_7_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene5_8_Effect": {
+          "type": "string"
+        },
+        "State2Scene5_8_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene5_9_Effect": {
+          "type": "string"
+        },
+        "State2Scene5_9_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene6Slot10Preset": {
+          "type": "string"
+        },
+        "State2Scene6Slot11Preset": {
+          "type": "string"
+        },
+        "State2Scene6Slot12Preset": {
+          "type": "string"
+        },
+        "State2Scene6Slot13Preset": {
+          "type": "string"
+        },
+        "State2Scene6Slot14Preset": {
+          "type": "string"
+        },
+        "State2Scene6Slot1Preset": {
+          "type": "string"
+        },
+        "State2Scene6Slot2Preset": {
+          "type": "string"
+        },
+        "State2Scene6Slot3Preset": {
+          "type": "string"
+        },
+        "State2Scene6Slot4Preset": {
+          "type": "string"
+        },
+        "State2Scene6Slot5Preset": {
+          "type": "string"
+        },
+        "State2Scene6Slot6Preset": {
+          "type": "string"
+        },
+        "State2Scene6Slot7Preset": {
+          "type": "string"
+        },
+        "State2Scene6Slot8Preset": {
+          "type": "string"
+        },
+        "State2Scene6Slot9Preset": {
+          "type": "string"
+        },
+        "State2Scene6_10_Effect": {
+          "type": "string"
+        },
+        "State2Scene6_10_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene6_11_Effect": {
+          "type": "string"
+        },
+        "State2Scene6_11_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene6_12_Effect": {
+          "type": "string"
+        },
+        "State2Scene6_12_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene6_13_Effect": {
+          "type": "string"
+        },
+        "State2Scene6_13_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene6_14_Effect": {
+          "type": "string"
+        },
+        "State2Scene6_14_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene6_1_Effect": {
+          "type": "string"
+        },
+        "State2Scene6_1_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene6_2_Effect": {
+          "type": "string"
+        },
+        "State2Scene6_2_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene6_3_Effect": {
+          "type": "string"
+        },
+        "State2Scene6_3_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene6_4_Effect": {
+          "type": "string"
+        },
+        "State2Scene6_4_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene6_5_Effect": {
+          "type": "string"
+        },
+        "State2Scene6_5_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene6_6_Effect": {
+          "type": "string"
+        },
+        "State2Scene6_6_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene6_7_Effect": {
+          "type": "string"
+        },
+        "State2Scene6_7_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene6_8_Effect": {
+          "type": "string"
+        },
+        "State2Scene6_8_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2Scene6_9_Effect": {
+          "type": "string"
+        },
+        "State2Scene6_9_Mode": {
+          "max": 2,
+          "min": 0,
+          "type": "integer"
+        },
+        "State2SceneDoubleSwitch1": {
+          "max": 2,
+          "min": 0,
+          "strings": [
+            "No Change",
+            "A",
+            "B"
+          ],
+          "type": "integer"
+        },
+        "State2SceneDoubleSwitch2": {
+          "max": 2,
+          "min": 0,
+          "strings": [
+            "No Change",
+            "A",
+            "B"
+          ],
+          "type": "integer"
+        },
+        "State2SceneDoubleSwitch3": {
+          "max": 2,
+          "min": 0,
+          "strings": [
+            "No Change",
+            "A",
+            "B"
+          ],
+          "type": "integer"
+        },
+        "State2SceneDoubleSwitch4": {
+          "max": 2,
+          "min": 0,
+          "strings": [
+            "No Change",
+            "A",
+            "B"
+          ],
+          "type": "integer"
+        },
+        "State2SceneDoubleSwitch5": {
+          "max": 2,
+          "min": 0,
+          "strings": [
+            "No Change",
+            "A",
+            "B"
+          ],
+          "type": "integer"
+        },
+        "State2SceneDoubleSwitch6": {
+          "max": 2,
+          "min": 0,
+          "strings": [
+            "No Change",
+            "A",
+            "B"
+          ],
+          "type": "integer"
+        },
+        "State2SceneMIDIOut1": {
+          "type": "string"
+        },
+        "State2SceneMIDIOut2": {
+          "type": "string"
+        },
+        "State2SceneMIDIOut3": {
+          "type": "string"
+        },
+        "State2SceneMIDIOut4": {
+          "type": "string"
+        },
+        "State2SceneMIDIOut5": {
+          "type": "string"
+        },
+        "State2SceneMIDIOut6": {
+          "type": "string"
+        },
+        "State2ScenePathSwitch1": {
+          "max": 2,
+          "min": 0,
+          "strings": [
+            "No Change",
+            "A",
+            "B"
+          ],
+          "type": "integer"
+        },
+        "State2ScenePathSwitch2": {
+          "max": 2,
+          "min": 0,
+          "strings": [
+            "No Change",
+            "A",
+            "B"
+          ],
+          "type": "integer"
+        },
+        "State2ScenePathSwitch3": {
+          "max": 2,
+          "min": 0,
+          "strings": [
+            "No Change",
+            "A",
+            "B"
+          ],
+          "type": "integer"
+        },
+        "State2ScenePathSwitch4": {
+          "max": 2,
+          "min": 0,
+          "strings": [
+            "No Change",
+            "A",
+            "B"
+          ],
+          "type": "integer"
+        },
+        "State2ScenePathSwitch5": {
+          "max": 2,
+          "min": 0,
+          "strings": [
+            "No Change",
+            "A",
+            "B"
+          ],
+          "type": "integer"
+        },
+        "State2ScenePathSwitch6": {
+          "max": 2,
+          "min": 0,
+          "strings": [
+            "No Change",
+            "A",
+            "B"
+          ],
+          "type": "integer"
+        },
+        "UserFootSwitchText1": {
+          "type": "string"
+        },
+        "UserFootSwitchText2": {
+          "type": "string"
+        },
+        "UserFootSwitchText3": {
+          "type": "string"
+        },
+        "UserFootSwitchText4": {
+          "type": "string"
+        },
+        "UserFootSwitchText5": {
+          "type": "string"
+        },
+        "UserFootSwitchText6": {
+          "type": "string"
+        }
+      }
+    },
+    "/Evil/Engine/GlobalEQAmp": {
+      "methods": {},
+      "properties": {
+        "Curve": {
+          "items": "number",
+          "readOnly": true,
+          "type": "array"
+        },
+        "Freq1": {
+          "default": 0.1666666716337204,
+          "format": "%.0f Hz",
+          "grid": 10,
+          "max": 500,
+          "min": 20,
+          "type": "number"
+        },
+        "Freq2": {
+          "default": 0.1666666716337204,
+          "format": "%.0f Hz",
+          "grid": 20,
+          "max": 1000,
+          "min": 100,
+          "type": "number"
+        },
+        "Freq3": {
+          "default": 0.3333333432674408,
+          "format": "%.0f Hz",
+          "grid": 50,
+          "max": 5000,
+          "min": 500,
+          "type": "number"
+        },
+        "Freq4": {
+          "default": 0.23076923191547394,
+          "format": "%.0f Hz",
+          "grid": 100,
+          "max": 20000,
+          "min": 500,
+          "type": "number"
+        },
+        "Gain1": {
+          "default": 0.5,
+          "format": "%.1f dB",
+          "grid": 0.20000000298023224,
+          "max": 12,
+          "min": -12,
+          "type": "number"
+        },
+        "Gain2": {
+          "default": 0.5,
+          "format": "%.1f dB",
+          "grid": 0.20000000298023224,
+          "max": 12,
+          "min": -12,
+          "type": "number"
+        },
+        "Gain3": {
+          "default": 0.5,
+          "format": "%.1f dB",
+          "grid": 0.20000000298023224,
+          "max": 12,
+          "min": -12,
+          "type": "number"
+        },
+        "Gain4": {
+          "default": 0.5,
+          "format": "%.1f dB",
+          "grid": 0.20000000298023224,
+          "max": 12,
+          "min": -12,
+          "type": "number"
+        },
+        "MasterGain": {
+          "default": 0.6666666865348816,
+          "format": "%.1f dB",
+          "grid": 0.20000000298023224,
+          "max": 12,
+          "min": -24,
+          "type": "number"
+        },
+        "On": {
+          "default": false,
+          "type": "boolean"
+        },
+        "Q1": {
+          "default": 0.22587697207927704,
+          "format": "%.1f",
+          "grid": 0.10000000149011612,
+          "max": 10,
+          "min": 0.10000000149011612,
+          "normalizeAlgo": 5,
+          "type": "number"
+        },
+        "Q2": {
+          "default": 0.22587697207927704,
+          "format": "%.1f",
+          "grid": 0.10000000149011612,
+          "max": 10,
+          "min": 0.10000000149011612,
+          "normalizeAlgo": 5,
+          "type": "number"
+        },
+        "Q3": {
+          "default": 0.22587697207927704,
+          "format": "%.1f",
+          "grid": 0.10000000149011612,
+          "max": 10,
+          "min": 0.10000000149011612,
+          "normalizeAlgo": 5,
+          "type": "number"
+        },
+        "Q4": {
+          "default": 0.22587697207927704,
+          "format": "%.1f",
+          "grid": 0.10000000149011612,
+          "max": 10,
+          "min": 0.10000000149011612,
+          "normalizeAlgo": 5,
+          "type": "number"
+        },
+        "Type1": {
+          "default": false,
+          "strings": [
+            "Shelf",
+            "Cut"
+          ],
+          "type": "boolean"
+        },
+        "Type4": {
+          "default": false,
+          "strings": [
+            "Shelf",
+            "Cut"
+          ],
+          "type": "boolean"
+        }
+      }
+    },
+    "/Evil/Engine/GlobalEQMain": {
+      "methods": {
+        "reset": {
+          "args": [],
+          "returns": "void"
+        }
+      },
+      "properties": {
+        "Curve": {
+          "items": "number",
+          "readOnly": true,
+          "type": "array"
+        },
+        "Freq1": {
+          "default": 0.1666666716337204,
+          "format": "%.0f Hz",
+          "grid": 10,
+          "max": 500,
+          "min": 20,
+          "type": "number"
+        },
+        "Freq2": {
+          "default": 0.1666666716337204,
+          "format": "%.0f Hz",
+          "grid": 20,
+          "max": 1000,
+          "min": 100,
+          "type": "number"
+        },
+        "Freq3": {
+          "default": 0.3333333432674408,
+          "format": "%.0f Hz",
+          "grid": 50,
+          "max": 5000,
+          "min": 500,
+          "type": "number"
+        },
+        "Freq4": {
+          "default": 0.23076923191547394,
+          "format": "%.0f Hz",
+          "grid": 100,
+          "max": 20000,
+          "min": 500,
+          "type": "number"
+        },
+        "Gain1": {
+          "default": 0.5,
+          "format": "%.1f dB",
+          "grid": 0.20000000298023224,
+          "max": 12,
+          "min": -12,
+          "type": "number"
+        },
+        "Gain2": {
+          "default": 0.5,
+          "format": "%.1f dB",
+          "grid": 0.20000000298023224,
+          "max": 12,
+          "min": -12,
+          "type": "number"
+        },
+        "Gain3": {
+          "default": 0.5,
+          "format": "%.1f dB",
+          "grid": 0.20000000298023224,
+          "max": 12,
+          "min": -12,
+          "type": "number"
+        },
+        "Gain4": {
+          "default": 0.5,
+          "format": "%.1f dB",
+          "grid": 0.20000000298023224,
+          "max": 12,
+          "min": -12,
+          "type": "number"
+        },
+        "MasterGain": {
+          "default": 0.6666666865348816,
+          "format": "%.1f dB",
+          "grid": 0.20000000298023224,
+          "max": 12,
+          "min": -24,
+          "type": "number"
+        },
+        "On": {
+          "default": false,
+          "type": "boolean"
+        },
+        "Q1": {
+          "default": 0.22587697207927704,
+          "format": "%.1f",
+          "grid": 0.10000000149011612,
+          "max": 10,
+          "min": 0.10000000149011612,
+          "normalizeAlgo": 5,
+          "type": "number"
+        },
+        "Q2": {
+          "default": 0.22587697207927704,
+          "format": "%.1f",
+          "grid": 0.10000000149011612,
+          "max": 10,
+          "min": 0.10000000149011612,
+          "normalizeAlgo": 5,
+          "type": "number"
+        },
+        "Q3": {
+          "default": 0.22587697207927704,
+          "format": "%.1f",
+          "grid": 0.10000000149011612,
+          "max": 10,
+          "min": 0.10000000149011612,
+          "normalizeAlgo": 5,
+          "type": "number"
+        },
+        "Q4": {
+          "default": 0.22587697207927704,
+          "format": "%.1f",
+          "grid": 0.10000000149011612,
+          "max": 10,
+          "min": 0.10000000149011612,
+          "normalizeAlgo": 5,
+          "type": "number"
+        },
+        "Type1": {
+          "default": false,
+          "strings": [
+            "Shelf",
+            "Cut"
+          ],
+          "type": "boolean"
+        },
+        "Type4": {
+          "default": false,
+          "strings": [
+            "Shelf",
+            "Cut"
+          ],
+          "type": "boolean"
+        }
+      }
+    },
+    "/Evil/Engine/MIDIOutCtrl": {
+      "methods": {
+        "createPreset": {
+          "args": [
+            "string"
+          ],
+          "returns": "boolean"
+        },
+        "deletePreset": {
+          "args": [
+            "string"
+          ],
+          "returns": "boolean"
+        },
+        "hasChanges": {
+          "args": [],
+          "returns": "boolean"
+        },
+        "loadPreset": {
+          "args": [
+            "string",
+            "boolean"
+          ],
+          "returns": "boolean"
+        },
+        "presets": {
+          "args": [],
+          "returns": "string[]"
+        },
+        "renamePreset": {
+          "args": [
+            "string",
+            "string"
+          ],
+          "returns": "boolean"
+        },
+        "saveCurrentPreset": {
+          "args": [],
+          "returns": "boolean"
+        },
+        "test": {
+          "args": [],
+          "returns": "void"
+        }
+      },
+      "properties": {
+        "Chan1": {
+          "max": 16,
+          "min": 1,
+          "type": "integer"
+        },
+        "Chan2": {
+          "max": 16,
+          "min": 1,
+          "type": "integer"
+        },
+        "Chan3": {
+          "max": 16,
+          "min": 1,
+          "type": "integer"
+        },
+        "Chan4": {
+          "max": 16,
+          "min": 1,
+          "type": "integer"
+        },
+        "Chan5": {
+          "max": 16,
+          "min": 1,
+          "type": "integer"
+        },
+        "ChanAlt1": {
+          "max": 16,
+          "min": 1,
+          "type": "integer"
+        },
+        "ChanAlt2": {
+          "max": 16,
+          "min": 1,
+          "type": "integer"
+        },
+        "ChanAlt3": {
+          "max": 16,
+          "min": 1,
+          "type": "integer"
+        },
+        "ChanAlt4": {
+          "max": 16,
+          "min": 1,
+          "type": "integer"
+        },
+        "ChanAlt5": {
+          "max": 16,
+          "min": 1,
+          "type": "integer"
+        },
+        "HasAlt": {
+          "default": false,
+          "type": "boolean"
+        },
+        "LSB1": {
+          "max": 127,
+          "min": -1,
+          "type": "integer"
+        },
+        "LSB2": {
+          "max": 127,
+          "min": -1,
+          "type": "integer"
+        },
+        "LSB3": {
+          "max": 127,
+          "min": -1,
+          "type": "integer"
+        },
+        "LSB4": {
+          "max": 127,
+          "min": -1,
+          "type": "integer"
+        },
+        "LSB5": {
+          "max": 127,
+          "min": -1,
+          "type": "integer"
+        },
+        "LSBAlt1": {
+          "max": 127,
+          "min": -1,
+          "type": "integer"
+        },
+        "LSBAlt2": {
+          "max": 127,
+          "min": -1,
+          "type": "integer"
+        },
+        "LSBAlt3": {
+          "max": 127,
+          "min": -1,
+          "type": "integer"
+        },
+        "LSBAlt4": {
+          "max": 127,
+          "min": -1,
+          "type": "integer"
+        },
+        "LSBAlt5": {
+          "max": 127,
+          "min": -1,
+          "type": "integer"
+        },
+        "LoadedPreset": {
+          "fileType": 13,
+          "startPath": "Settings/MIDI Out Messages",
+          "type": "string"
+        },
+        "MSB1": {
+          "max": 127,
+          "min": -1,
+          "type": "integer"
+        },
+        "MSB2": {
+          "max": 127,
+          "min": -1,
+          "type": "integer"
+        },
+        "MSB3": {
+          "max": 127,
+          "min": -1,
+          "type": "integer"
+        },
+        "MSB4": {
+          "max": 127,
+          "min": -1,
+          "type": "integer"
+        },
+        "MSB5": {
+          "max": 127,
+          "min": -1,
+          "type": "integer"
+        },
+        "MSBAlt1": {
+          "max": 127,
+          "min": -1,
+          "type": "integer"
+        },
+        "MSBAlt2": {
+          "max": 127,
+          "min": -1,
+          "type": "integer"
+        },
+        "MSBAlt3": {
+          "max": 127,
+          "min": -1,
+          "type": "integer"
+        },
+        "MSBAlt4": {
+          "max": 127,
+          "min": -1,
+          "type": "integer"
+        },
+        "MSBAlt5": {
+          "max": 127,
+          "min": -1,
+          "type": "integer"
+        },
+        "ShowAlt": {
+          "default": false,
+          "type": "boolean"
+        },
+        "ShowGroup": {
+          "max": 4,
+          "min": 0,
+          "strings": [
+            "1",
+            "2",
+            "3",
+            "4",
+            "5"
+          ],
+          "type": "integer"
+        },
+        "Type1": {
+          "max": 4,
+          "min": 0,
+          "strings": [
+            "None",
+            "Program Change",
+            "Control Change",
+            "Note-On",
+            "Note-Off"
+          ],
+          "type": "integer"
+        },
+        "Type2": {
+          "max": 4,
+          "min": 0,
+          "strings": [
+            "None",
+            "Program Change",
+            "Control Change",
+            "Note-On",
+            "Note-Off"
+          ],
+          "type": "integer"
+        },
+        "Type3": {
+          "max": 4,
+          "min": 0,
+          "strings": [
+            "None",
+            "Program Change",
+            "Control Change",
+            "Note-On",
+            "Note-Off"
+          ],
+          "type": "integer"
+        },
+        "Type4": {
+          "max": 4,
+          "min": 0,
+          "strings": [
+            "None",
+            "Program Change",
+            "Control Change",
+            "Note-On",
+            "Note-Off"
+          ],
+          "type": "integer"
+        },
+        "Type5": {
+          "max": 4,
+          "min": 0,
+          "strings": [
+            "None",
+            "Program Change",
+            "Control Change",
+            "Note-On",
+            "Note-Off"
+          ],
+          "type": "integer"
+        },
+        "TypeAlt1": {
+          "max": 4,
+          "min": 0,
+          "strings": [
+            "None",
+            "Program Change",
+            "Control Change",
+            "Note-On",
+            "Note-Off"
+          ],
+          "type": "integer"
+        },
+        "TypeAlt2": {
+          "max": 4,
+          "min": 0,
+          "strings": [
+            "None",
+            "Program Change",
+            "Control Change",
+            "Note-On",
+            "Note-Off"
+          ],
+          "type": "integer"
+        },
+        "TypeAlt3": {
+          "max": 4,
+          "min": 0,
+          "strings": [
+            "None",
+            "Program Change",
+            "Control Change",
+            "Note-On",
+            "Note-Off"
+          ],
+          "type": "integer"
+        },
+        "TypeAlt4": {
+          "max": 4,
+          "min": 0,
+          "strings": [
+            "None",
+            "Program Change",
+            "Control Change",
+            "Note-On",
+            "Note-Off"
+          ],
+          "type": "integer"
+        },
+        "TypeAlt5": {
+          "max": 4,
+          "min": 0,
+          "strings": [
+            "None",
+            "Program Change",
+            "Control Change",
+            "Note-On",
+            "Note-Off"
+          ],
+          "type": "integer"
+        },
+        "Val11": {
+          "max": 127,
+          "min": 0,
+          "type": "integer"
+        },
+        "Val12": {
+          "max": 127,
+          "min": 0,
+          "type": "integer"
+        },
+        "Val13": {
+          "max": 127,
+          "min": 0,
+          "type": "integer"
+        },
+        "Val14": {
+          "max": 127,
+          "min": 0,
+          "type": "integer"
+        },
+        "Val15": {
+          "max": 127,
+          "min": 0,
+          "type": "integer"
+        },
+        "Val1Alt1": {
+          "max": 127,
+          "min": 0,
+          "type": "integer"
+        },
+        "Val1Alt2": {
+          "max": 127,
+          "min": 0,
+          "type": "integer"
+        },
+        "Val1Alt3": {
+          "max": 127,
+          "min": 0,
+          "type": "integer"
+        },
+        "Val1Alt4": {
+          "max": 127,
+          "min": 0,
+          "type": "integer"
+        },
+        "Val1Alt5": {
+          "max": 127,
+          "min": 0,
+          "type": "integer"
+        },
+        "Val21": {
+          "max": 127,
+          "min": 0,
+          "type": "integer"
+        },
+        "Val22": {
+          "max": 127,
+          "min": 0,
+          "type": "integer"
+        },
+        "Val23": {
+          "max": 127,
+          "min": 0,
+          "type": "integer"
+        },
+        "Val24": {
+          "max": 127,
+          "min": 0,
+          "type": "integer"
+        },
+        "Val25": {
+          "max": 127,
+          "min": 0,
+          "type": "integer"
+        },
+        "Val2Alt1": {
+          "max": 127,
+          "min": 0,
+          "type": "integer"
+        },
+        "Val2Alt2": {
+          "max": 127,
+          "min": 0,
+          "type": "integer"
+        },
+        "Val2Alt3": {
+          "max": 127,
+          "min": 0,
+          "type": "integer"
+        },
+        "Val2Alt4": {
+          "max": 127,
+          "min": 0,
+          "type": "integer"
+        },
+        "Val2Alt5": {
+          "max": 127,
+          "min": 0,
+          "type": "integer"
+        },
+        "disabled": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        },
+        "labels": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        },
+        "order": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        }
+      }
+    },
+    "/Evil/Engine/Patch/Chain": {
+      "methods": {
+        "setModuleTypeInternal": {
+          "args": [
+            "integer",
+            "integer"
+          ],
+          "returns": "void"
+        }
+      },
+      "properties": {
+        "CanDouble1": {
+          "default": false,
+          "strings": [
+            "no",
+            "yes"
+          ],
+          "type": "boolean"
+        },
+        "CanDouble10": {
+          "default": false,
+          "strings": [
+            "no",
+            "yes"
+          ],
+          "type": "boolean"
+        },
+        "CanDouble11": {
+          "default": false,
+          "strings": [
+            "no",
+            "yes"
+          ],
+          "type": "boolean"
+        },
+        "CanDouble12": {
+          "default": false,
+          "strings": [
+            "no",
+            "yes"
+          ],
+          "type": "boolean"
+        },
+        "CanDouble13": {
+          "default": false,
+          "strings": [
+            "no",
+            "yes"
+          ],
+          "type": "boolean"
+        },
+        "CanDouble14": {
+          "default": false,
+          "strings": [
+            "no",
+            "yes"
+          ],
+          "type": "boolean"
+        },
+        "CanDouble2": {
+          "default": false,
+          "strings": [
+            "no",
+            "yes"
+          ],
+          "type": "boolean"
+        },
+        "CanDouble3": {
+          "default": false,
+          "strings": [
+            "no",
+            "yes"
+          ],
+          "type": "boolean"
+        },
+        "CanDouble4": {
+          "default": false,
+          "strings": [
+            "no",
+            "yes"
+          ],
+          "type": "boolean"
+        },
+        "CanDouble5": {
+          "default": false,
+          "strings": [
+            "no",
+            "yes"
+          ],
+          "type": "boolean"
+        },
+        "CanDouble6": {
+          "default": false,
+          "strings": [
+            "no",
+            "yes"
+          ],
+          "type": "boolean"
+        },
+        "CanDouble7": {
+          "default": false,
+          "strings": [
+            "no",
+            "yes"
+          ],
+          "type": "boolean"
+        },
+        "CanDouble8": {
+          "default": false,
+          "strings": [
+            "no",
+            "yes"
+          ],
+          "type": "boolean"
+        },
+        "CanDouble9": {
+          "default": false,
+          "strings": [
+            "no",
+            "yes"
+          ],
+          "type": "boolean"
+        },
+        "DoubleSwitch": {
+          "default": false,
+          "strings": [
+            "A",
+            "B"
+          ],
+          "type": "boolean"
+        },
+        "EffectType1": {
+          "max": 5,
+          "min": 0,
+          "strings": [
+            "Normal",
+            "Pedal",
+            "Amp",
+            "Cab",
+            "External",
+            "Looper"
+          ],
+          "type": "integer"
+        },
+        "EffectType10": {
+          "max": 5,
+          "min": 0,
+          "strings": [
+            "Normal",
+            "Pedal",
+            "Amp",
+            "Cab",
+            "External",
+            "Looper"
+          ],
+          "type": "integer"
+        },
+        "EffectType11": {
+          "max": 5,
+          "min": 0,
+          "strings": [
+            "Normal",
+            "Pedal",
+            "Amp",
+            "Cab",
+            "External",
+            "Looper"
+          ],
+          "type": "integer"
+        },
+        "EffectType12": {
+          "max": 5,
+          "min": 0,
+          "strings": [
+            "Normal",
+            "Pedal",
+            "Amp",
+            "Cab",
+            "External",
+            "Looper"
+          ],
+          "type": "integer"
+        },
+        "EffectType13": {
+          "max": 5,
+          "min": 0,
+          "strings": [
+            "Normal",
+            "Pedal",
+            "Amp",
+            "Cab",
+            "External",
+            "Looper"
+          ],
+          "type": "integer"
+        },
+        "EffectType14": {
+          "max": 5,
+          "min": 0,
+          "strings": [
+            "Normal",
+            "Pedal",
+            "Amp",
+            "Cab",
+            "External",
+            "Looper"
+          ],
+          "type": "integer"
+        },
+        "EffectType2": {
+          "max": 5,
+          "min": 0,
+          "strings": [
+            "Normal",
+            "Pedal",
+            "Amp",
+            "Cab",
+            "External",
+            "Looper"
+          ],
+          "type": "integer"
+        },
+        "EffectType3": {
+          "max": 5,
+          "min": 0,
+          "strings": [
+            "Normal",
+            "Pedal",
+            "Amp",
+            "Cab",
+            "External",
+            "Looper"
+          ],
+          "type": "integer"
+        },
+        "EffectType4": {
+          "max": 5,
+          "min": 0,
+          "strings": [
+            "Normal",
+            "Pedal",
+            "Amp",
+            "Cab",
+            "External",
+            "Looper"
+          ],
+          "type": "integer"
+        },
+        "EffectType5": {
+          "max": 5,
+          "min": 0,
+          "strings": [
+            "Normal",
+            "Pedal",
+            "Amp",
+            "Cab",
+            "External",
+            "Looper"
+          ],
+          "type": "integer"
+        },
+        "EffectType6": {
+          "max": 5,
+          "min": 0,
+          "strings": [
+            "Normal",
+            "Pedal",
+            "Amp",
+            "Cab",
+            "External",
+            "Looper"
+          ],
+          "type": "integer"
+        },
+        "EffectType7": {
+          "max": 5,
+          "min": 0,
+          "strings": [
+            "Normal",
+            "Pedal",
+            "Amp",
+            "Cab",
+            "External",
+            "Looper"
+          ],
+          "type": "integer"
+        },
+        "EffectType8": {
+          "max": 5,
+          "min": 0,
+          "strings": [
+            "Normal",
+            "Pedal",
+            "Amp",
+            "Cab",
+            "External",
+            "Looper"
+          ],
+          "type": "integer"
+        },
+        "EffectType9": {
+          "max": 5,
+          "min": 0,
+          "strings": [
+            "Normal",
+            "Pedal",
+            "Amp",
+            "Cab",
+            "External",
+            "Looper"
+          ],
+          "type": "integer"
+        },
+        "Lock": {
+          "default": false,
+          "strings": [
+            "Unlocked",
+            "Locked"
+          ],
+          "type": "boolean"
+        },
+        "LockVox": {
+          "default": false,
+          "strings": [
+            "Unlocked",
+            "Locked"
+          ],
+          "type": "boolean"
+        },
+        "ModuleType1": {
+          "max": 263,
+          "min": 0,
+          "type": "integer"
+        },
+        "ModuleType10": {
+          "max": 263,
+          "min": 0,
+          "type": "integer"
+        },
+        "ModuleType11": {
+          "max": 263,
+          "min": 0,
+          "type": "integer"
+        },
+        "ModuleType12": {
+          "max": 263,
+          "min": 0,
+          "type": "integer"
+        },
+        "ModuleType13": {
+          "max": 263,
+          "min": 0,
+          "type": "integer"
+        },
+        "ModuleType14": {
+          "max": 263,
+          "min": 0,
+          "type": "integer"
+        },
+        "ModuleType2": {
+          "max": 263,
+          "min": 0,
+          "type": "integer"
+        },
+        "ModuleType3": {
+          "max": 263,
+          "min": 0,
+          "type": "integer"
+        },
+        "ModuleType4": {
+          "max": 263,
+          "min": 0,
+          "type": "integer"
+        },
+        "ModuleType5": {
+          "max": 263,
+          "min": 0,
+          "type": "integer"
+        },
+        "ModuleType6": {
+          "max": 263,
+          "min": 0,
+          "type": "integer"
+        },
+        "ModuleType7": {
+          "max": 263,
+          "min": 0,
+          "type": "integer"
+        },
+        "ModuleType8": {
+          "max": 263,
+          "min": 0,
+          "type": "integer"
+        },
+        "ModuleType9": {
+          "max": 263,
+          "min": 0,
+          "type": "integer"
+        },
+        "ModuleTypeSimplified1": {
+          "max": 133,
+          "min": 0,
+          "type": "integer"
+        },
+        "ModuleTypeSimplified10": {
+          "max": 133,
+          "min": 0,
+          "type": "integer"
+        },
+        "ModuleTypeSimplified11": {
+          "max": 133,
+          "min": 0,
+          "type": "integer"
+        },
+        "ModuleTypeSimplified12": {
+          "max": 133,
+          "min": 0,
+          "type": "integer"
+        },
+        "ModuleTypeSimplified13": {
+          "max": 133,
+          "min": 0,
+          "type": "integer"
+        },
+        "ModuleTypeSimplified14": {
+          "max": 133,
+          "min": 0,
+          "type": "integer"
+        },
+        "ModuleTypeSimplified2": {
+          "max": 133,
+          "min": 0,
+          "type": "integer"
+        },
+        "ModuleTypeSimplified3": {
+          "max": 133,
+          "min": 0,
+          "type": "integer"
+        },
+        "ModuleTypeSimplified4": {
+          "max": 133,
+          "min": 0,
+          "type": "integer"
+        },
+        "ModuleTypeSimplified5": {
+          "max": 133,
+          "min": 0,
+          "type": "integer"
+        },
+        "ModuleTypeSimplified6": {
+          "max": 133,
+          "min": 0,
+          "type": "integer"
+        },
+        "ModuleTypeSimplified7": {
+          "max": 133,
+          "min": 0,
+          "type": "integer"
+        },
+        "ModuleTypeSimplified8": {
+          "max": 133,
+          "min": 0,
+          "type": "integer"
+        },
+        "ModuleTypeSimplified9": {
+          "max": 133,
+          "min": 0,
+          "type": "integer"
+        },
+        "RigIsStereo": {
+          "default": false,
+          "strings": [
+            "Mono",
+            "Stereo"
+          ],
+          "type": "boolean"
+        },
+        "Routing": {
+          "max": 4,
+          "min": 0,
+          "strings": [
+            "S",
+            "SPS-1",
+            "SPS-2",
+            "SPS-3",
+            "PS-1"
+          ],
+          "type": "integer"
+        },
+        "Tails": {
+          "default": true,
+          "strings": [
+            "no",
+            "yes"
+          ],
+          "type": "boolean"
+        }
+      }
+    },
+    "/Evil/Engine/Patch/Input": {
+      "methods": {},
+      "properties": {
+        "FilterThreshold": {
+          "default": 0,
+          "format": "%.1f dB",
+          "grid": 0.10000000149011612,
+          "max": -60,
+          "min": -120,
+          "type": "number"
+        },
+        "GateRelease": {
+          "default": 0.30000001192092896,
+          "format": "%.0f ms",
+          "grid": 1,
+          "max": 3000,
+          "min": 1,
+          "normalizeAlgo": 6,
+          "type": "number"
+        },
+        "GateThresh": {
+          "default": 0,
+          "format": "%.1f dB",
+          "grid": 0.10000000149011612,
+          "max": 0,
+          "min": -120,
+          "type": "number"
+        },
+        "InputGain": {
+          "default": 0.8333333134651184,
+          "format": "%.1f dB",
+          "grid": 0.10000000149011612,
+          "max": 12,
+          "min": -60,
+          "type": "number"
+        },
+        "Lock": {
+          "default": false,
+          "strings": [
+            "Unlocked",
+            "Locked"
+          ],
+          "type": "boolean"
+        },
+        "PPTEndThresh": {
+          "default": 0.5,
+          "format": "%.0f %%",
+          "grid": 1,
+          "max": 100,
+          "min": 0,
+          "type": "number"
+        },
+        "PPTInGain": {
+          "default": 0.5,
+          "format": "%.1f dB",
+          "grid": 0.10000000149011612,
+          "max": 18,
+          "min": -18,
+          "type": "number"
+        },
+        "PPTMono": {
+          "default": false,
+          "strings": [
+            "Poly",
+            "Mono"
+          ],
+          "type": "boolean"
+        },
+        "PPTRange": {
+          "max": 2,
+          "min": 0,
+          "strings": [
+            "Low (Slow)",
+            "Normal",
+            "High (Fast)"
+          ],
+          "type": "integer"
+        },
+        "PPTRetrigger": {
+          "default": true,
+          "type": "boolean"
+        },
+        "PPTTrigThresh": {
+          "default": 0,
+          "format": "%.0f %%",
+          "grid": 1,
+          "max": 100,
+          "min": 0,
+          "type": "number"
+        },
+        "PresetName": {
+          "type": "string"
+        },
+        "RigInput": {
+          "default": false,
+          "strings": [
+            "Guitar",
+            "FX Ret L"
+          ],
+          "type": "boolean"
+        },
+        "disabled": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        },
+        "labels": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        },
+        "order": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        }
+      }
+    },
+    "/Evil/Engine/Patch/Mix": {
+      "methods": {},
+      "properties": {
+        "Para1Level": {
+          "default": 0.75,
+          "format": "%.1f dB",
+          "grid": 0.10000000149011612,
+          "max": 12,
+          "min": -60,
+          "type": "number"
+        },
+        "Para1Pan": {
+          "default": 0.5,
+          "format": "%.0f %%",
+          "grid": 1,
+          "max": 100,
+          "min": -100,
+          "type": "number"
+        },
+        "Para2Level": {
+          "default": 0.75,
+          "format": "%.1f dB",
+          "grid": 0.10000000149011612,
+          "max": 12,
+          "min": -60,
+          "type": "number"
+        },
+        "Para2Pan": {
+          "default": 0.5,
+          "format": "%.0f %%",
+          "grid": 1,
+          "max": 100,
+          "min": -100,
+          "type": "number"
+        },
+        "ParaDelay": {
+          "default": 0.5,
+          "format": "%.0f µs",
+          "grid": 10,
+          "max": 30000,
+          "min": -30000,
+          "type": "number"
+        },
+        "ParaXFade": {
+          "default": 0.5,
+          "format": "%.0f %%",
+          "grid": 1,
+          "max": 100,
+          "min": -100,
+          "type": "number"
+        },
+        "PresetName": {
+          "type": "string"
+        },
+        "disabled": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        },
+        "labels": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        },
+        "order": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        }
+      }
+    },
+    "/Evil/Engine/Patch/Output": {
+      "methods": {},
+      "properties": {
+        "PresetName": {
+          "type": "string"
+        },
+        "RigVolume": {
+          "default": 0.625,
+          "format": "%.1f dB",
+          "grid": 0.10000000149011612,
+          "max": 36,
+          "min": -60,
+          "type": "number"
+        },
+        "RigWidth": {
+          "default": 1,
+          "format": "%.0f %%",
+          "grid": 1,
+          "max": 100,
+          "min": 0,
+          "type": "number"
+        },
+        "disabled": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        },
+        "labels": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        },
+        "order": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        }
+      }
+    },
+    "/Evil/Engine/Patch/Rig": {
+      "methods": {},
+      "properties": {
+        "MIDIOut": {
+          "type": "string"
+        },
+        "PresetName": {
+          "type": "string"
+        },
+        "RigCurPedalAB": {
+          "default": false,
+          "strings": [
+            "A",
+            "B"
+          ],
+          "type": "boolean"
+        },
+        "Tempo": {
+          "default": 0.4285714328289032,
+          "format": "%.2f BPM",
+          "grid": 0.009999999776482582,
+          "max": 240,
+          "min": 30,
+          "type": "number"
+        },
+        "TempoFromMaster": {
+          "default": true,
+          "strings": [
+            "Fixed",
+            "Current"
+          ],
+          "type": "boolean"
+        },
+        "disabled": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        },
+        "labels": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        },
+        "order": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        }
+      }
+    },
+    "/Evil/Engine/Pedal1": {
+      "methods": {
+        "paramList": {
+          "args": [
+            "integer",
+            "string"
+          ],
+          "returns": "string[]"
+        }
+      },
+      "properties": {
+        "AssignmentColour1": {
+          "max": 13,
+          "min": -1,
+          "type": "integer"
+        },
+        "AssignmentColour2": {
+          "max": 13,
+          "min": -1,
+          "type": "integer"
+        },
+        "AssignmentColour3": {
+          "max": 13,
+          "min": -1,
+          "type": "integer"
+        },
+        "AssignmentColour4": {
+          "max": 13,
+          "min": -1,
+          "type": "integer"
+        },
+        "AutoEngageDelay": {
+          "default": 0,
+          "format": "%.0f ms",
+          "grid": 10,
+          "max": 5000,
+          "min": 0,
+          "type": "number"
+        },
+        "AutoEngageMode": {
+          "max": 2,
+          "min": 0,
+          "strings": [
+            "TOE UP",
+            "TOE DOWN",
+            "STOP"
+          ],
+          "type": "integer"
+        },
+        "ExternalPedalMode": {
+          "default": false,
+          "type": "boolean"
+        },
+        "Max1": {
+          "default": 1,
+          "format": "%.0f %%",
+          "grid": 1,
+          "max": 100,
+          "min": 0,
+          "type": "number"
+        },
+        "Max2": {
+          "default": 1,
+          "format": "%.0f %%",
+          "grid": 1,
+          "max": 100,
+          "min": 0,
+          "type": "number"
+        },
+        "Max3": {
+          "default": 1,
+          "format": "%.0f %%",
+          "grid": 1,
+          "max": 100,
+          "min": 0,
+          "type": "number"
+        },
+        "Max4": {
+          "default": 1,
+          "format": "%.0f %%",
+          "grid": 1,
+          "max": 100,
+          "min": 0,
+          "type": "number"
+        },
+        "Min1": {
+          "default": 0,
+          "format": "%.0f %%",
+          "grid": 1,
+          "max": 100,
+          "min": 0,
+          "type": "number"
+        },
+        "Min2": {
+          "default": 0,
+          "format": "%.0f %%",
+          "grid": 1,
+          "max": 100,
+          "min": 0,
+          "type": "number"
+        },
+        "Min3": {
+          "default": 0,
+          "format": "%.0f %%",
+          "grid": 1,
+          "max": 100,
+          "min": 0,
+          "type": "number"
+        },
+        "Min4": {
+          "default": 0,
+          "format": "%.0f %%",
+          "grid": 1,
+          "max": 100,
+          "min": 0,
+          "type": "number"
+        },
+        "Module1": {
+          "type": "string"
+        },
+        "Module2": {
+          "type": "string"
+        },
+        "Module3": {
+          "type": "string"
+        },
+        "Module4": {
+          "type": "string"
+        },
+        "ModuleList1": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        },
+        "ModuleList2": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        },
+        "ModuleList3": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        },
+        "ModuleList4": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        },
+        "Param1": {
+          "type": "string"
+        },
+        "Param2": {
+          "type": "string"
+        },
+        "Param3": {
+          "type": "string"
+        },
+        "Param4": {
+          "type": "string"
+        },
+        "PedalAssignment": {
+          "default": false,
+          "strings": [
+            "A",
+            "B"
+          ],
+          "type": "boolean"
+        },
+        "PedalAssignmentEdit": {
+          "max": 1,
+          "min": 0,
+          "strings": [
+            "A",
+            "B"
+          ],
+          "type": "integer"
+        },
+        "PedalMode": {
+          "max": 2,
+          "min": 0,
+          "strings": [
+            "Classic",
+            "Advanced",
+            "Auto-Engage"
+          ],
+          "type": "integer"
+        },
+        "SlotIsControlled1": {
+          "default": false,
+          "type": "boolean"
+        },
+        "SlotIsControlled10": {
+          "default": false,
+          "type": "boolean"
+        },
+        "SlotIsControlled11": {
+          "default": false,
+          "type": "boolean"
+        },
+        "SlotIsControlled12": {
+          "default": false,
+          "type": "boolean"
+        },
+        "SlotIsControlled13": {
+          "default": false,
+          "type": "boolean"
+        },
+        "SlotIsControlled14": {
+          "default": false,
+          "type": "boolean"
+        },
+        "SlotIsControlled2": {
+          "default": false,
+          "type": "boolean"
+        },
+        "SlotIsControlled3": {
+          "default": false,
+          "type": "boolean"
+        },
+        "SlotIsControlled4": {
+          "default": false,
+          "type": "boolean"
+        },
+        "SlotIsControlled5": {
+          "default": false,
+          "type": "boolean"
+        },
+        "SlotIsControlled6": {
+          "default": false,
+          "type": "boolean"
+        },
+        "SlotIsControlled7": {
+          "default": false,
+          "type": "boolean"
+        },
+        "SlotIsControlled8": {
+          "default": false,
+          "type": "boolean"
+        },
+        "SlotIsControlled9": {
+          "default": false,
+          "type": "boolean"
+        }
+      }
+    },
+    "/Evil/Engine/Pedal2": {
+      "methods": {
+        "paramList": {
+          "args": [
+            "integer",
+            "string"
+          ],
+          "returns": "string[]"
+        }
+      },
+      "properties": {
+        "AssignmentColour1": {
+          "max": 13,
+          "min": -1,
+          "type": "integer"
+        },
+        "AssignmentColour2": {
+          "max": 13,
+          "min": -1,
+          "type": "integer"
+        },
+        "AssignmentColour3": {
+          "max": 13,
+          "min": -1,
+          "type": "integer"
+        },
+        "AssignmentColour4": {
+          "max": 13,
+          "min": -1,
+          "type": "integer"
+        },
+        "AutoEngageDelay": {
+          "default": 0,
+          "format": "%.0f ms",
+          "grid": 10,
+          "max": 5000,
+          "min": 0,
+          "type": "number"
+        },
+        "AutoEngageMode": {
+          "max": 2,
+          "min": 0,
+          "strings": [
+            "TOE UP",
+            "TOE DOWN",
+            "STOP"
+          ],
+          "type": "integer"
+        },
+        "Max1": {
+          "default": 1,
+          "format": "%.0f %%",
+          "grid": 1,
+          "max": 100,
+          "min": 0,
+          "type": "number"
+        },
+        "Max2": {
+          "default": 1,
+          "format": "%.0f %%",
+          "grid": 1,
+          "max": 100,
+          "min": 0,
+          "type": "number"
+        },
+        "Max3": {
+          "default": 1,
+          "format": "%.0f %%",
+          "grid": 1,
+          "max": 100,
+          "min": 0,
+          "type": "number"
+        },
+        "Max4": {
+          "default": 1,
+          "format": "%.0f %%",
+          "grid": 1,
+          "max": 100,
+          "min": 0,
+          "type": "number"
+        },
+        "Min1": {
+          "default": 0,
+          "format": "%.0f %%",
+          "grid": 1,
+          "max": 100,
+          "min": 0,
+          "type": "number"
+        },
+        "Min2": {
+          "default": 0,
+          "format": "%.0f %%",
+          "grid": 1,
+          "max": 100,
+          "min": 0,
+          "type": "number"
+        },
+        "Min3": {
+          "default": 0,
+          "format": "%.0f %%",
+          "grid": 1,
+          "max": 100,
+          "min": 0,
+          "type": "number"
+        },
+        "Min4": {
+          "default": 0,
+          "format": "%.0f %%",
+          "grid": 1,
+          "max": 100,
+          "min": 0,
+          "type": "number"
+        },
+        "Module1": {
+          "type": "string"
+        },
+        "Module2": {
+          "type": "string"
+        },
+        "Module3": {
+          "type": "string"
+        },
+        "Module4": {
+          "type": "string"
+        },
+        "ModuleList1": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        },
+        "ModuleList2": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        },
+        "ModuleList3": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        },
+        "ModuleList4": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        },
+        "Param1": {
+          "type": "string"
+        },
+        "Param2": {
+          "type": "string"
+        },
+        "Param3": {
+          "type": "string"
+        },
+        "Param4": {
+          "type": "string"
+        },
+        "SlotIsControlled1": {
+          "default": false,
+          "type": "boolean"
+        },
+        "SlotIsControlled10": {
+          "default": false,
+          "type": "boolean"
+        },
+        "SlotIsControlled11": {
+          "default": false,
+          "type": "boolean"
+        },
+        "SlotIsControlled12": {
+          "default": false,
+          "type": "boolean"
+        },
+        "SlotIsControlled13": {
+          "default": false,
+          "type": "boolean"
+        },
+        "SlotIsControlled14": {
+          "default": false,
+          "type": "boolean"
+        },
+        "SlotIsControlled2": {
+          "default": false,
+          "type": "boolean"
+        },
+        "SlotIsControlled3": {
+          "default": false,
+          "type": "boolean"
+        },
+        "SlotIsControlled4": {
+          "default": false,
+          "type": "boolean"
+        },
+        "SlotIsControlled5": {
+          "default": false,
+          "type": "boolean"
+        },
+        "SlotIsControlled6": {
+          "default": false,
+          "type": "boolean"
+        },
+        "SlotIsControlled7": {
+          "default": false,
+          "type": "boolean"
+        },
+        "SlotIsControlled8": {
+          "default": false,
+          "type": "boolean"
+        },
+        "SlotIsControlled9": {
+          "default": false,
+          "type": "boolean"
+        }
+      }
+    },
+    "/Evil/Engine/Settings/Audio": {
+      "methods": {},
+      "properties": {
+        "ExternalReturnStereo": {
+          "type": "boolean"
+        },
+        "ExternalSendStereo": {
+          "type": "boolean"
+        },
+        "FXReturnLevel": {
+          "strings": [
+            "Stomp",
+            "Rack"
+          ],
+          "type": "boolean"
+        },
+        "MainOutLevel": {
+          "strings": [
+            "Line",
+            "Amp"
+          ],
+          "type": "boolean"
+        },
+        "RigInput": {
+          "max": 2,
+          "min": 0,
+          "strings": [
+            "Guitar",
+            "FX Return L",
+            "Per Rig"
+          ],
+          "type": "integer"
+        },
+        "labels": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        },
+        "order": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        }
+      }
+    },
+    "/Evil/Engine/Settings/ExpressionPedal": {
+      "methods": {},
+      "properties": {
+        "AutoPedal": {
+          "type": "boolean"
+        },
+        "EnterTunerOnZeroVolume": {
+          "type": "boolean"
+        },
+        "ExternalPedalMode": {
+          "type": "boolean"
+        },
+        "labels": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        },
+        "order": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        }
+      }
+    },
+    "/Evil/Engine/Settings/General": {
+      "methods": {},
+      "properties": {
+        "AutoAmpCab": {
+          "type": "boolean"
+        },
+        "AutoAssignments": {
+          "type": "boolean"
+        },
+        "ConfirmDirtyFlag": {
+          "type": "boolean"
+        },
+        "InvertTempoLED": {
+          "max": 2,
+          "min": 0,
+          "strings": [
+            "Inverted",
+            "Normal",
+            "Off"
+          ],
+          "type": "integer"
+        },
+        "LooperFSAssignment": {
+          "max": 3,
+          "min": 0,
+          "strings": [
+            "Looper",
+            "Bank A/B",
+            "Drums",
+            "Practice"
+          ],
+          "type": "integer"
+        },
+        "OnPressFS": {
+          "strings": [
+            "On Release",
+            "On Press*"
+          ],
+          "type": "boolean"
+        },
+        "TunerFSAssignment": {
+          "max": 3,
+          "min": 0,
+          "strings": [
+            "Tuner",
+            "Bank A/B",
+            "Drums",
+            "Practice"
+          ],
+          "type": "integer"
+        },
+        "labels": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        },
+        "order": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        }
+      }
+    },
+    "/Evil/Engine/Settings/Midi": {
+      "methods": {},
+      "properties": {
+        "Channel": {
+          "max": 16,
+          "min": 0,
+          "strings": [
+            "Omni",
+            "1",
+            "2",
+            "3",
+            "4",
+            "5",
+            "6",
+            "7",
+            "8",
+            "9",
+            "10",
+            "11",
+            "12",
+            "13",
+            "14",
+            "15",
+            "16"
+          ],
+          "type": "integer"
+        },
+        "MBCIn": {
+          "type": "boolean"
+        },
+        "MIDIThrough": {
+          "type": "boolean"
+        },
+        "ReceiveProgramChange": {
+          "type": "boolean"
+        },
+        "SendProgramChange": {
+          "type": "boolean"
+        },
+        "labels": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        },
+        "order": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        }
+      }
+    },
+    "/Evil/Engine/Settings/StorageInfo": {
+      "methods": {},
+      "properties": {
+        "UsedSpace": {
+          "default": 0,
+          "format": "%.0f %%",
+          "max": 1,
+          "min": 0,
+          "type": "number"
+        },
+        "UsedSpaceString": {
+          "type": "string"
+        },
+        "labels": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        },
+        "order": {
+          "items": "string",
+          "readOnly": true,
+          "type": "array"
+        }
+      }
+    },
+    "/Evil/Engine/Tempo": {
+      "methods": {},
+      "properties": {
+        "Tempo": {
+          "default": 0.4285714328289032,
+          "format": "%.2f BPM",
+          "grid": 0.009999999776482582,
+          "max": 240,
+          "min": 30,
+          "type": "number"
+        },
+        "TempoMaj": {
+          "default": 0.4285714328289032,
+          "format": "%.0f",
+          "grid": 1,
+          "max": 240,
+          "min": 30,
+          "type": "number"
+        },
+        "TempoSub": {
+          "default": 0,
+          "format": "%.2f",
+          "grid": 0.009999999776482582,
+          "max": 1,
+          "min": -0.10000000149011612,
+          "type": "number"
+        }
+      }
+    },
+    "/Evil/Gui": {
+      "methods": {},
+      "properties": {
+        "AppVersion": {
+          "readOnly": true,
+          "type": "string"
+        },
+        "DeviceName": {
+          "readOnly": true,
+          "type": "string"
+        }
+      }
+    }
+  },
+  "fileBackedBlocks": {
+    "Amp Clone": {
+      "fileProperties": {
+        "LoadedClone": {
+          "fileType": 7,
+          "startPath": "Amp Clones"
+        },
+        "LoadedClone2": {
+          "fileType": 7,
+          "startPath": "Amp Clones"
+        }
+      },
+      "path": "/Evil/Engine/Patch/Amp_Clone"
+    },
+    "C-Verb": {
+      "fileProperties": {
+        "ReverbFile": {
+          "fileType": 12,
+          "startPath": "Reverbs"
+        }
+      },
+      "path": "/Evil/Engine/Patch/C-Verb"
+    },
+    "IR": {
+      "fileProperties": {
+        "IR": {
+          "fileType": 2,
+          "startPath": "Impulse Responses"
+        },
+        "IR2": {
+          "fileType": 2,
+          "startPath": "Impulse Responses"
+        }
+      },
+      "path": "/Evil/Engine/Patch/IR"
+    },
+    "IR (1024)": {
+      "fileProperties": {
+        "IR": {
+          "fileType": 2,
+          "startPath": "Impulse Responses"
+        },
+        "IR2": {
+          "fileType": 2,
+          "startPath": "Impulse Responses"
+        }
+      },
+      "path": "/Evil/Engine/Patch/IR_(1024)"
+    },
+    "Neural Amp Modeler": {
+      "fileProperties": {
+        "LoadedClone": {
+          "fileType": 9,
+          "startPath": "Neural Amp Modeler"
+        },
+        "LoadedClone2": {
+          "fileType": 9,
+          "startPath": "Neural Amp Modeler"
+        }
+      },
+      "path": "/Evil/Engine/Patch/Neural_Amp_Modeler"
+    },
+    "Pedal Clone": {
+      "fileProperties": {
+        "LoadedClone": {
+          "fileType": 7,
+          "startPath": "Amp Clones"
+        },
+        "LoadedClone2": {
+          "fileType": 7,
+          "startPath": "Amp Clones"
+        }
+      },
+      "path": "/Evil/Engine/Patch/Pedal_Clone"
+    },
+    "SuperClone": {
+      "fileProperties": {
+        "LoadedClone": {
+          "fileType": 8,
+          "startPath": "SuperClones"
+        },
+        "LoadedClone2": {
+          "fileType": 8,
+          "startPath": "SuperClones"
+        }
+      },
+      "path": "/Evil/Engine/Patch/SuperClone"
+    }
+  },
+  "models": [
+    "12 String",
+    "8-Bit Crush",
+    "AIR Delay",
+    "AIR Filter",
+    "AIR Flanger",
+    "AIR Reverb",
+    "AIR Vibrato",
+    "Acoust Sim",
+    "Acoustic Pre",
+    "Again Delay",
+    "Ambi Verb",
+    "Amp",
+    "Amp Clone",
+    "Analog Flanger",
+    "Anxiety OD",
+    "Anxiety OD V2",
+    "Auto Q 8 Band EQ",
+    "Auto Swell",
+    "B Dist 7000",
+    "B2 Drive",
+    "BBD Delay",
+    "Bass EQ",
+    "Black Death",
+    "Black Op",
+    "Black Wah",
+    "Bud Wah",
+    "Budda Comp",
+    "Budda Karma Chorus",
+    "Budda OM OD",
+    "Budda Samsara Delay",
+    "Budda ZenMan",
+    "C-Verb",
+    "C2 Bass Chorus",
+    "C2 Chorus",
+    "Cab",
+    "Chord Wham",
+    "Chorus",
+    "D1 Dist",
+    "D250 Drive",
+    "DB-33",
+    "DC Distort",
+    "Detune",
+    "Digital Flanger",
+    "Dim Chorus",
+    "Drop Tune",
+    "Dyn Delay",
+    "DynIII Comp",
+    "Electric",
+    "Eleven Reverb",
+    "Env Filter",
+    "FX-Loop",
+    "Feedback",
+    "Flanger",
+    "Flora Verb",
+    "G EQ",
+    "Gate",
+    "Glorious Drive",
+    "Grain Delay",
+    "Graphic Bass EQ",
+    "Graphic EQ",
+    "Gray Comp",
+    "Green JRC-OD",
+    "Greener",
+    "Greener Lite",
+    "Grinder Bass OD",
+    "Harm",
+    "Hold",
+    "Hybrid",
+    "IR",
+    "IR (1024)",
+    "Jimmy OD",
+    "K Drive",
+    "Kaften Gate",
+    "Kill Seq",
+    "M104 Analog Delay",
+    "MX Dist",
+    "More Wah",
+    "Multi Chorus",
+    "Multi Delay",
+    "Neural Amp Modeler",
+    "Noise Filter",
+    "Oct Fuzz",
+    "Octaves",
+    "Octaves Up",
+    "Orange Phaser",
+    "Palace OD",
+    "Panner",
+    "Para EQ",
+    "Party Verb",
+    "Pedal Clone",
+    "Pitch Delay",
+    "Pressor",
+    "Promise EQ",
+    "ReValver Amp",
+    "ReValver Cab",
+    "Reso Delay",
+    "Reverse Delay",
+    "Ring Mod",
+    "Rotary",
+    "Round Fuzz",
+    "S1 Drive",
+    "Sher'ff",
+    "Shimmer",
+    "Shine Wah",
+    "Side Comp",
+    "Slab O Meat",
+    "Slammer",
+    "Smart Harm",
+    "Splicer",
+    "Spring Guru",
+    "Spring Reverb",
+    "Square-Phase",
+    "Stereo Doubler",
+    "Stone Phaser",
+    "SuperClone",
+    "Sustain",
+    "Tape Echo",
+    "Ten Freq EQ",
+    "Time Warp",
+    "Treble Booster",
+    "Tremolo",
+    "Tri Fuzz",
+    "Tron Filter",
+    "Tron Phaser",
+    "Tube Tremolo",
+    "Up Tune",
+    "Vibe Phaser",
+    "Vibrato",
+    "Volume",
+    "Wham",
+    "White Bass Wah",
+    "White Boost"
+  ]
+}

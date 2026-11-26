@@ -98,6 +98,18 @@ To run the bridge automatically at login and keep it alive in the background:
 ./scripts/install-launchagent.sh uninstall  # stop & remove LaunchAgent
 ```
 
+## API Documentation & Firmware Update Checks
+
+The full HeadRush HTTP/WebSocket API reference — comparing **Flex Prime (`HG12`)** and **Core (`HV01`)** — is saved in **[docs/HEADRUSH_API.md](docs/HEADRUSH_API.md)** alongside machine-readable JSON schemas (`docs/api-flexprime.json`, `docs/api-core.json`).
+
+After a HeadRush firmware update, check for API changes against your saved baseline:
+
+```sh
+node scripts/api-snapshot.mjs diff docs/api-core.json --live       # compare live unit vs baseline
+node scripts/api-snapshot.mjs capture                              # refresh docs/api-<model>.json
+node scripts/api-snapshot.mjs docs                                 # regenerate docs/HEADRUSH_API.md
+```
+
 ## Automated Tests
 
 Runs offline with zero external dependencies using Node's built-in test runner:
