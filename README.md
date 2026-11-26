@@ -8,7 +8,7 @@ Zero-dependency Node.js (22+) client, local LAN bridge, CLI, and custom web UI f
 
 ## Screenshots
 
-| Desktop Editor | Performance Mode (10-Switch Core) |
+| Desktop Editor | Performance Mode |
 | --- | --- |
 | ![HeadRush Control Desktop Editor](docs/screenshots/editor-desktop.png) | ![HeadRush Control Performance Mode](docs/screenshots/perform-desktop.png) |
 
