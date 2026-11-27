@@ -2148,7 +2148,16 @@ async function state() {
     Promise.all(chain.map(async (s) => {
       if (!s.path) return {};
       const [v, category] = await Promise.all([hr.get(s.path).catch(() => ({})), categoryOf(s.name)]);
-      return { on: v.On, doubling: v.Doubling === true, canDouble: c[`CanDouble${s.slot}`] === true, category };
+      const doubling = v.Doubling === true;
+      return {
+        on: v.On,
+        doubling,
+        doubleMode: doubling && v.DoubleMode === true,
+        canDouble: c[`CanDouble${s.slot}`] === true,
+        presetA: doubling ? (v.PresetName ?? '') : undefined,
+        presetB: doubling ? (v.PresetName2 ?? '') : undefined,
+        category,
+      };
     })),
     capabilitiesView(rigsRaw),
   ]);

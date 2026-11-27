@@ -34,6 +34,7 @@ const S = {
   edited: false,
   tuner: { on: false },
   tempo: null,
+  dual: { block: null, activeSide: 0 }, // active Double+Switch block in current rig (if any)
 };
 
 let toastTimer;
@@ -91,11 +92,65 @@ async function step(delta) {
       const c = await modal('Unsaved changes on the unit', 'The unit is asking whether to keep changes to this rig. Save on the unit if you want to keep them.',
         [{ label: 'Cancel' }, { label: 'Discard and switch', danger: true }]);
       await post('/api/rig/dialog', { action: c === 'Cancel' ? 'cancel' : 'discard' });
-      if (c !== 'Cancel') await Promise.all([loadRigs(), loadSwitches()]);
+      if (c !== 'Cancel') await Promise.all([loadRigs(), loadSwitches(), loadState()]);
     } else {
-      await Promise.all([loadRigs(), loadSwitches()]);
+      await Promise.all([loadRigs(), loadSwitches(), loadState()]);
     }
   } catch (e) { toast(e.message); }
+}
+
+// ---- Dual A/B Switch (shown when rig contains a Double + Switch block) -----------------
+async function loadState() {
+  try {
+    const r = await fetch('/api/state');
+    if (!r.ok) return;
+    const s = await r.json();
+    if (typeof s.tempo?.real === 'number') {
+      S.tempo = s.tempo.real;
+      $('#tempo').textContent = `${S.tempo.toFixed(1)} BPM`;
+      tempoPanel.syncBpm(S.tempo);
+    }
+    const swBlock = (s.chain ?? []).find((b) => b.doubling && b.doubleMode) ?? null;
+    S.dual.block = swBlock;
+    S.dual.activeSide = s.doubleSwitch ? 1 : 0;
+    renderDualBar();
+  } catch {}
+}
+
+function renderDualBar() {
+  const bar = $('#dualBar');
+  if (!bar) return;
+  const b = S.dual.block;
+  bar.hidden = !b;
+  if (!b) return;
+  const active = S.dual.activeSide;
+  const mkBtn = (side, letter, preset) => el('button', {
+    type: 'button',
+    class: `dual-btn ${active === side ? 'active' : ''}`,
+    'aria-pressed': String(active === side),
+    onclick: () => setDualSide(side),
+  },
+    el('span', { class: 'dual-letter' }, letter),
+    preset ? el('span', { class: 'dual-preset' }, preset) : '');
+  bar.replaceChildren(
+    el('span', { class: 'dual-name' }, b.name),
+    el('div', { class: 'dual-seg', role: 'group', 'aria-label': `${b.name} A/B switch` },
+      mkBtn(0, 'A', b.presetA),
+      mkBtn(1, 'B', b.presetB)));
+}
+
+async function setDualSide(side) {
+  if (!S.dual.block || S.dual.activeSide === side) return;
+  const prev = S.dual.activeSide;
+  S.dual.activeSide = side;
+  renderDualBar();
+  try {
+    await post('/api/chain/double-switch', { active: side === 1 });
+  } catch (e) {
+    S.dual.activeSide = prev;
+    renderDualBar();
+    toast(e.message);
+  }
 }
 
 // ---- Footswitches -----------------------------------------------------------------------
@@ -179,14 +234,22 @@ async function setTuner(on) {
 }
 
 // ---- Live -------------------------------------------------------------------------------
-let rigT, fsT;
+let rigT, fsT, stateT;
 const soon = (fn, t) => { clearTimeout(t); return setTimeout(fn, 200); };
 
 function onChange({ path, prop, value }) {
   if (path === '/Evil/API/Rigs' && ['loadedID', 'loadedSrID', 'loadedName', 'RigIds', 'dirty'].includes(prop)) {
-    rigT = soon(loadRigs, rigT); fsT = soon(loadSwitches, fsT); return;
+    rigT = soon(loadRigs, rigT); fsT = soon(loadSwitches, fsT); stateT = soon(loadState, stateT); return;
   }
   if (path === '/Evil/API/Setlists') { rigT = soon(loadRigs, rigT); return; }
+  if (path === '/Evil/Engine/Patch/Chain' && prop === 'DoubleSwitch') {
+    S.dual.activeSide = value ? 1 : 0;
+    renderDualBar();
+    return;
+  }
+  if (['Doubling', 'DoubleMode', 'PresetName', 'PresetName2'].includes(prop)) {
+    stateT = soon(loadState, stateT);
+  }
   if (path === '/Evil/Engine/FootSwitch') {
     const m = /^(FootSwitchOn|SceneActive|SceneState|FootSwitchText|FootSwitchColour|ModeNew|Module)(\d+)$/.exec(prop);
     if (!m) return;
@@ -233,13 +296,13 @@ const micPanel = initMicPanel({ button: $('#micBtn'), toast });
 function connect() {
   const es = new EventSource('/events');
   es.addEventListener('change', (e) => onChange(JSON.parse(e.data)));
-  es.addEventListener('structure', () => { rigT = soon(loadRigs, rigT); fsT = soon(loadSwitches, fsT); });
+  es.addEventListener('structure', () => { rigT = soon(loadRigs, rigT); fsT = soon(loadSwitches, fsT); stateT = soon(loadState, stateT); });
   es.addEventListener('edited', (e) => { S.edited = JSON.parse(e.data).edited; renderRig(); });
   es.addEventListener('units', (e) => connPanel.onUnitsEvent(JSON.parse(e.data)));
   es.addEventListener('device', (e) => {
     const d = JSON.parse(e.data);
     connPanel.onDeviceEvent(d);
-    if (d.connected) { loadRigs(); loadSwitches(); drumsPanel.reload(); eqPanel.reload(); micPanel.reload(); }
+    if (d.connected) { loadRigs(); loadSwitches(); loadState(); drumsPanel.reload(); eqPanel.reload(); micPanel.reload(); }
   });
   es.onerror = () => { $('#conn').className = 'conn off'; $('#connText').textContent = 'Bridge offline'; };
 }
@@ -267,6 +330,11 @@ initPerformControls({
     if (id === 'prevRig') step(-1);
     else if (id === 'nextRig') step(1);
     else if (id === 'tuner') setTuner(!S.tuner.on);
+    else if (id === 'toggleDual' && S.dual.block) {
+      const next = S.dual.activeSide === 1 ? 0 : 1;
+      setDualSide(next);
+      toast(`${S.dual.block.name} → ${next === 1 ? 'B' : 'A'}`, true);
+    }
     else if (id === 'cycleBank' && S.switches.length === 10) {
       S.bank = S.bank === 'A' ? 'B' : S.bank === 'B' ? 'all' : 'A';
       renderSwitches();
@@ -283,12 +351,12 @@ initPerformControls({
 // Keep the screen awake on stage (works on localhost/https; silently skipped elsewhere).
 async function wake() { try { await navigator.wakeLock?.request('screen'); } catch {} }
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') { wake(); loadRigs(); loadSwitches(); }
+  if (document.visibilityState === 'visible') { wake(); loadRigs(); loadSwitches(); loadState(); }
 });
 wake();
 
 fetch('/api/tuner').then((r) => r.json()).then((t) => { S.tuner = t; renderTuner(); }).catch(() => {});
-fetch('/api/state').then((r) => r.json()).then((s) => { S.tempo = s.tempo.real; $('#tempo').textContent = `${S.tempo.toFixed(1)} BPM`; }).catch(() => {});
+loadState();
 loadRigs();
 loadSwitches();
 connect();

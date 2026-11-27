@@ -8,6 +8,7 @@ export const DEFAULT_KEYS = {
   prevRig: 'ArrowLeft',
   nextRig: 'ArrowRight',
   tuner: 't',
+  toggleDual: 'a',
   cycleBank: 'b',
   fs1: '1', fs2: '2', fs3: '3', fs4: '4', fs5: '5',
   fs6: '6', fs7: '7', fs8: '8', fs9: '9', fs10: '0',
@@ -17,6 +18,7 @@ const ACTIONS = [
   { id: 'prevRig', label: 'Previous Rig' },
   { id: 'nextRig', label: 'Next Rig' },
   { id: 'tuner', label: 'Toggle Tuner' },
+  { id: 'toggleDual', label: 'Switch Dual A / B' },
   { id: 'cycleBank', label: 'Cycle Bank (Core)', bankedOnly: true },
   ...Array.from({ length: 10 }, (_, i) => ({ id: `fs${i + 1}`, label: `Footswitch ${i + 1}`, fs: i + 1 })),
 ];
