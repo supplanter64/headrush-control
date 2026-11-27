@@ -632,6 +632,16 @@ describe('Bridge server API & validation paths', () => {
     assert.equal(afterSw.json.dual.mode, true);
     assert.equal(afterSw.json.dual.activeSide, 1);
 
+    // /api/state exposes doubleMode, doubleSwitch, and Side A/B preset names for Performance Mode
+    const st = await api('/api/state');
+    assert.equal(st.status, 200);
+    assert.equal(st.json.doubleSwitch, true);
+    const namSlot = st.json.chain.find((s) => s.name === 'Neural Amp Modeler');
+    assert.equal(namSlot.doubling, true);
+    assert.equal(namSlot.doubleMode, true);
+    assert.equal(namSlot.presetA, '+Default');
+    assert.equal(namSlot.presetB, 'My Custom');
+
     // Load a preset onto Side B (side: 1)
     mock.calls.length = 0;
     const pB = await api('/api/block/preset', { name: 'Neural Amp Modeler', preset: '+Default', side: 1 });
