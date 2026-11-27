@@ -21,10 +21,15 @@ function createMockCoreUnit() {
     fsProps[`FootSwitchText${i}`] = `SW ${i}`;
     fsProps[`UserFootSwitchText${i}`] = '';
     fsProps[`FootSwitchColour${i}`] = 1;
-    fsProps[`ModeNew${i}`] = 0;
-    fsProps[`Module${i}`] = i === 1 ? 'Anxiety OD' : 'Unassigned';
+    fsProps[`ModeNew${i}`] = i === 2 ? 2 : i === 3 ? 1 : 0;
+    fsProps[`Module${i}`] = i === 1 || i === 3 ? 'Anxiety OD' : 'Unassigned';
     fsProps[`ModuleList${i}`] = ['Unassigned', 'Anxiety OD', 'Neural Amp Modeler'];
-    fsProps[`Operation${i}`] = i === 1 ? 'On' : '';
+    fsProps[`Operation${i}`] = i === 1 || i === 3 ? 'On' : '';
+    if (i === 2) {
+      fsProps.Scene2_2_Effect = 'Neural Amp Modeler';
+      fsProps.Scene2_2_Mode = 1;
+      fsProps.Scene2Slot2Preset = 'No Preset';
+    }
     fsProps[`SceneActive${i}`] = false;
     fsProps[`SceneState${i}`] = 0;
     fsProps[`SceneNumberOfStates${i}`] = 1;
@@ -641,6 +646,14 @@ describe('Bridge server API & validation paths', () => {
     assert.equal(namSlot.doubleMode, true);
     assert.equal(namSlot.presetA, '+Default');
     assert.equal(namSlot.presetB, 'My Custom');
+
+    // /api/footswitches exposes sceneModules for Scene switches and module for Hold switches
+    const fsw = await api('/api/footswitches');
+    assert.equal(fsw.status, 200);
+    assert.equal(fsw.json[1].mode, 'scene');
+    assert.deepEqual(fsw.json[1].sceneModules, ['Neural Amp Modeler']);
+    assert.equal(fsw.json[2].mode, 'hold');
+    assert.equal(fsw.json[2].module, 'Anxiety OD');
 
     // Load a preset onto Side B (side: 1)
     mock.calls.length = 0;

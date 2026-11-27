@@ -216,14 +216,15 @@ export function renderChain(root, opts) {
     }
     const [, colour] = catInfo(s.category);
     const fs = opts.footswitch?.[s.name];
+    const fsTip = opts.footswitchTip?.[s.name] ?? fs ?? '';
     const box = document.createElement('div');
     box.className = `node block ${s.on ? '' : 'bypassed'} ${s.doubling ? 'doubled' : ''} ${opts.selected === s.name ? 'selected' : ''} ${opts.showArt ? 'art' : ''}`;
     box.style.cssText = `left:${px(n.cx - S / 2)};top:${py(n.cy - S / 2)};width:${px(S)};height:${py(S)}`;
     box.style.setProperty('--cat', colour);
-    box.title = `${s.name}${s.category ? ` · ${s.category}` : ''} · slot ${s.slot}${n.path ? ` · path ${n.path}` : ''}${s.on ? '' : ' · bypassed'}`;
+    box.title = `${s.name}${s.category ? ` · ${s.category}` : ''} · slot ${s.slot}${n.path ? ` · path ${n.path}` : ''}${fsTip ? ` · ${fsTip}` : ''}${s.on ? '' : ' · bypassed'}`;
     box.innerHTML = `
       <span class="sq">${opts.showArt ? `<img src="${opts.imgFor(s.name)}" alt="" draggable="false">` : catIcon(s.category)}</span>
-      ${fs ? `<span class="fs-badge">${fs}</span>` : ''}
+      ${fs ? `<span class="fs-badge" title="${escapeHtml(fsTip)}">${escapeHtml(fs)}</span>` : ''}
       ${s.doubling ? '<span class="dbl" title="Doubled: two instances (A/B) in this slot">A|B</span>' : ''}
       <button class="pwr" title="${s.on ? 'On: click to bypass' : 'Bypassed: click to turn on'}" aria-label="Bypass"></button>
       <span class="name">${escapeHtml(s.name)}</span>`;

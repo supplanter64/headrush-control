@@ -339,7 +339,7 @@ main { padding: 20px 24px; display: grid; gap: 20px; }
 .node.block.bypassed .name { color: var(--muted); }
 .node.block .fs-badge {
   position: absolute; bottom: calc(100% + 2px); right: -4px; font-size: max(8px, .7cqw); font-weight: 700;
-  color: var(--muted); letter-spacing: .04em;
+  color: var(--muted); letter-spacing: .04em; white-space: nowrap;
 }
 .node.block .dbl {
   position: absolute; bottom: calc(100% + 2px); left: -2px; font-size: max(8px, .72cqw); font-weight: 700;
