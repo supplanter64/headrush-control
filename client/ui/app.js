@@ -318,6 +318,7 @@ function renderChain() {
     chain: S.state.chain, routing: S.state.routing ?? 0, selected: S.selected, showArt: showArt(), imgFor,
     target: S.browse && !S.browse.current ? S.browse.slot : null,
     footswitch: S.fsMap,
+    footswitchTip: S.fsTip,
     onSelect: select, onToggle: (s) => setOn(s, !s.on), onEmpty: (n) => openBrowser(n), onMove: moveBlock,
   });
   renderRoutingButton();
@@ -1416,12 +1417,23 @@ async function refresh() {
   if (!r.ok) { toast('could not read the unit'); return; }
   S.state = await r.json();
   const rigChanged = prevRigId && S.state.rig?.id && S.state.rig.id !== prevRigId;
-  // Footswitch badges: toggle-mode switches that control a block.
+  // Footswitch badges: Toggle (FS#), Hold (FS#), and Scene (S#) assignments per block.
   const fs = await fetch('/api/footswitches').then((x) => (x.ok ? x.json() : [])).catch(() => []);
   S.fsMap = {};
+  S.fsTip = {};
+  const addBadge = (mod, tag, tip) => {
+    if (!mod || mod === 'Unassigned') return;
+    S.fsMap[mod] = S.fsMap[mod] ? `${S.fsMap[mod]} ${tag}` : tag;
+    S.fsTip[mod] = S.fsTip[mod] ? `${S.fsTip[mod]}, ${tip}` : tip;
+  };
   for (const f of fs) {
-    if (f.mode !== 'toggle' || !f.module || f.module === 'Unassigned') continue;
-    S.fsMap[f.module] = S.fsMap[f.module] ? `${S.fsMap[f.module]} FS${f.n}` : `FS${f.n}`;
+    if (f.mode === 'toggle' || f.mode === 'hold') {
+      const kind = f.mode === 'hold' ? 'Hold' : 'Toggle';
+      addBadge(f.module, `FS${f.n}`, `FS${f.n} (${kind})`);
+    } else if (f.mode === 'scene' && Array.isArray(f.sceneModules)) {
+      const label = f.text ? `FS${f.n} (Scene: ${f.text})` : `FS${f.n} (Scene)`;
+      for (const mod of f.sceneModules) addBadge(mod, `S${f.n}`, label);
+    }
   }
   renderHeader();
   if (rigChanged || (S.selected && !IO_NAMES.includes(S.selected) && !S.state.chain.some((s) => s.name === S.selected))) {
@@ -1467,7 +1479,9 @@ function onChange({ path, prop, value }) {
   if (path === '/Evil/Engine/Patch/Chain' && (prop.startsWith('ModuleType') || prop === 'Routing')) return refreshSoon();
   if (path === '/Evil/Engine/FootSwitch') {
     assignCtrl.onFootSwitchChange(prop, value);
-    if (/^(Module|ModeNew)\d+$/.test(prop)) return refreshSoon();
+    if (/^(Module|ModeNew|SceneNumberOfStates)\d+$/.test(prop) || /^(State2)?Scene\d+(_\d+_Mode|Slot\d+Preset)$/.test(prop)) {
+      return refreshSoon();
+    }
     return;
   }
   if (path.startsWith('/Evil/Engine/Settings/')) {

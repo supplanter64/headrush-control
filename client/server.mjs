@@ -1169,13 +1169,31 @@ async function footswitches() {
   const [f, count] = await Promise.all([hr.get(FS), footswitchCount()]);
   return Array.from({ length: count }, (_, i) => {
     const n = i + 1;
+    const mode = MODES[f[`ModeNew${n}`]] ?? 'toggle';
+    const states = f[`SceneNumberOfStates${n}`] ?? 1;
+    let sceneModules;
+    if (mode === 'scene') {
+      const mods = new Set();
+      const prefixes = states > 1 ? ['', 'State2'] : [''];
+      for (const prefix of prefixes) {
+        for (let s = 1; s <= 14; s++) {
+          const effect = f[`${prefix}Scene${n}_${s}_Effect`];
+          if (!effect || effect === 'Empty Slot') continue;
+          const sm = f[`${prefix}Scene${n}_${s}_Mode`] ?? 0;
+          const pr = f[`${prefix}Scene${n}Slot${s}Preset`] ?? 'No Preset';
+          if (sm !== 0 || (pr && pr !== 'No Preset')) mods.add(effect);
+        }
+      }
+      sceneModules = [...mods];
+    }
     return {
-      n, mode: MODES[f[`ModeNew${n}`]] ?? 'toggle',
+      n, mode,
       text: f[`FootSwitchText${n}`] || f[`Module${n}`] || '',
       module: f[`Module${n}`], on: !!f[`FootSwitchOn${n}`],
-      active: !!f[`SceneActive${n}`], state: f[`SceneState${n}`], states: f[`SceneNumberOfStates${n}`],
+      active: !!f[`SceneActive${n}`], state: f[`SceneState${n}`], states,
       colour: PALETTE[f[`FootSwitchColour${n}`]] ?? 'Off',
       bank: count === 10 ? (n <= 5 ? 'A' : 'B') : null,
+      ...(sceneModules ? { sceneModules } : {}),
     };
   });
 }
