@@ -143,7 +143,8 @@ client/
 scripts/
   api-snapshot.mjs       # Privacy-safe JSON API schema snapshot, firmware diff & doc generator
   headrush-bridge.sh     # macOS LaunchAgent wrapper
-  install-launchagent.sh # LaunchAgent installer/manager
+  install-launchagent.sh # macOS LaunchAgent installer/manager
+  install-systemd.sh     # Raspberry Pi / Linux systemd service installer/manager
 docs/
   HEADRUSH_API.md        # Complete Flex Prime & Core HTTP/WebSocket API reference
   api-core.json          # HeadRush Core (HV01) JSON API schema baseline
@@ -154,7 +155,9 @@ desktop/
   scripts/stage.mjs      # Stages client/, api-snapshot.mjs & docs/api-*.json before packaging
 ```
 
-## Background Service (macOS LaunchAgent)
+## Background Service (macOS LaunchAgent & Raspberry Pi / Linux `systemd`)
+
+### macOS (`launchd`)
 
 To run the bridge automatically at login and keep it alive in the background:
 
@@ -165,6 +168,20 @@ To run the bridge automatically at login and keep it alive in the background:
 ./scripts/install-launchagent.sh restart    # restart after updates
 ./scripts/install-launchagent.sh uninstall  # stop & remove LaunchAgent
 ```
+
+### Raspberry Pi / Linux Mini PC (`systemd`)
+
+Run with `sudo` for a headless boot-time system service (ideal for a Raspberry Pi connected to your studio/stage Wi-Fi so any iPad, Android tablet, or laptop can open `http://<pi-ip>:8787/perform`):
+
+```sh
+sudo ./scripts/install-systemd.sh install   # install & start on boot (defaults: PORT=8787 BIND=0.0.0.0)
+sudo ./scripts/install-systemd.sh status    # check running state
+sudo ./scripts/install-systemd.sh logs      # tail journalctl logs
+sudo ./scripts/install-systemd.sh restart   # restart after updates
+sudo ./scripts/install-systemd.sh uninstall # stop & remove service
+```
+
+*(Omit `sudo` to install as a per-user `systemd --user` service. Supports optional `PORT`, `BIND`, `HR_HOST`, and `NODE_BIN` environment variables at install time.)*
 
 ## API Documentation & Firmware Update Checks
 
