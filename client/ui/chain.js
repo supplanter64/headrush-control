@@ -217,7 +217,7 @@ export function renderChain(root, opts) {
     const [, colour] = catInfo(s.category);
     const fs = opts.footswitch?.[s.name];
     const box = document.createElement('div');
-    box.className = `node block ${s.on ? '' : 'bypassed'} ${opts.selected === s.name ? 'selected' : ''} ${opts.showArt ? 'art' : ''}`;
+    box.className = `node block ${s.on ? '' : 'bypassed'} ${s.doubling ? 'doubled' : ''} ${opts.selected === s.name ? 'selected' : ''} ${opts.showArt ? 'art' : ''}`;
     box.style.cssText = `left:${px(n.cx - S / 2)};top:${py(n.cy - S / 2)};width:${px(S)};height:${py(S)}`;
     box.style.setProperty('--cat', colour);
     box.title = `${s.name}${s.category ? ` · ${s.category}` : ''} · slot ${s.slot}${n.path ? ` · path ${n.path}` : ''}${s.on ? '' : ' · bypassed'}`;
