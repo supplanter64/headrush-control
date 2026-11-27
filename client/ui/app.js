@@ -413,10 +413,18 @@ function renderEditor() {
   const slot = S.state.chain.find((s) => s.path === b.path);
   const r = ROUTINGS[S.state.routing ?? 0] ?? ROUTINGS[0];
   const pathOf = (n) => (r.a?.includes(n) ? 'Path A' : r.b?.includes(n) ? 'Path B' : '');
+  const isDouble = !!b.dual?.enabled;
   const sub = io
     ? { Input: 'Signal input', Output: 'Signal output', Mix: 'Merge of paths A and B', 'Input Vocal': 'Vocal input', 'Output Vocal': 'Vocal output' }[b.name]
-    : [slot && `Slot ${slot.slot}`, slot && pathOf(slot.slot), b.category, S.fsMap?.[b.name], b.preset && `Preset: ${b.preset}`].filter(Boolean).join(' · ');
-  const presetSel = slot ? buildPresetPicker(b) : null;
+    : [
+      slot && `Slot ${slot.slot}`,
+      slot && pathOf(slot.slot),
+      b.category,
+      isDouble ? `Double (${b.dual.mode ? (b.dual.modeStates?.[1] ?? 'Switch') : (b.dual.modeStates?.[0] ?? 'Stereo')})` : null,
+      S.fsMap?.[b.name],
+      !isDouble && b.preset ? `Preset: ${b.preset}` : null,
+    ].filter(Boolean).join(' · ');
+  const presetSel = slot && !isDouble ? buildPresetPicker(b, 0, b.preset) : null;
   const head = el('div', { class: 'ed-head' },
     showArt() && !io ? el('img', { src: imgFor(b.name), alt: '' }) : badge,
     el('div', {}, el('h2', {}, b.name), el('div', { class: 'sub preset' }, sub)),
@@ -429,17 +437,154 @@ function renderEditor() {
       const slot = S.state.chain.find((s) => s.path === b.path);
       if (slot) setOn(slot, !b.on); else { b.on = !b.on; write(b.path, 'On', b.on); renderBypass(); }
     } }));
-  const groups = b.groups.flatMap((g) => [el('div', { class: 'label group-title' }, g.title), el('div', { class: 'controls' }, ...g.controls.map(control))]);
-  $('#editor').replaceChildren(head, ...groups);
+
+  const body = [];
+  if (b.dual) {
+    body.push(buildDualBar(b, slot));
+    if (b.dual.enabled && !b.dual.mode) {
+      const stereoCtrls = [b.dual.width, b.dual.balance].filter(Boolean);
+      if (stereoCtrls.length) {
+        body.push(
+          el('div', { class: 'label group-title' }, 'Dual · Stereo'),
+          el('div', { class: 'controls' }, ...stereoCtrls.map(control)),
+        );
+      }
+    }
+  }
+  for (const g of b.groups) {
+    if (isDouble && (g.side === 0 || g.side === 1)) {
+      const activeInSwitch = b.dual.mode && b.dual.activeSide === g.side;
+      body.push(
+        el('div', { class: `group-head ${activeInSwitch ? 'is-active' : ''}`, 'data-dual-side': String(g.side) },
+          el('div', { class: 'group-head-left' },
+            el('div', { class: 'label group-title' }, g.title),
+            b.dual.mode ? el('span', { class: `pill dual-active-pill ${activeInSwitch ? 'ok' : ''}` }, activeInSwitch ? 'Active' : 'Standby') : null),
+          slot ? buildPresetPicker(b, g.side, g.preset) : null),
+        el('div', { class: 'controls' }, ...g.controls.map(control)),
+      );
+    } else {
+      body.push(
+        el('div', { class: 'label group-title' }, g.title),
+        el('div', { class: 'controls' }, ...g.controls.map(control)),
+      );
+    }
+  }
+  $('#editor').replaceChildren(head, ...body);
   renderBypass();
 }
 
-function buildPresetPicker(b) {
+function buildDualBar(b, slot) {
+  const d = b.dual;
+  const [singleLbl, doubleLbl] = d.doublingStates ?? ['Single', 'Double'];
+  const [stereoLbl, switchLbl] = d.modeStates ?? ['Stereo', 'Switch'];
+  const setDoubling = async (next) => {
+    if (d.enabled === next) return;
+    recentlyEdited.set(`${b.path}.Doubling`, performance.now());
+    try {
+      await post('/api/set', { path: b.path, props: { Doubling: next } });
+      if (slot) { slot.doubling = next; renderChain(); }
+      const r = await fetch(`/api/block?name=${encodeURIComponent(b.name)}`);
+      if (r.ok && S.block?.path === b.path) {
+        S.block = await r.json();
+        renderEditor();
+      }
+      toast2(`${b.name}: ${next ? doubleLbl : singleLbl}`);
+    } catch (e) {
+      toast(e.message);
+    }
+  };
+  const setDoubleMode = async (next) => {
+    if (d.mode === next) return;
+    recentlyEdited.set(`${b.path}.DoubleMode`, performance.now());
+    try {
+      await post('/api/set', { path: b.path, props: { DoubleMode: next } });
+      d.mode = next;
+      renderEditor();
+      toast2(`${b.name}: ${next ? switchLbl : stereoLbl} mode`);
+    } catch (e) {
+      toast(e.message);
+    }
+  };
+  const setActiveSide = async (side) => {
+    if (d.activeSide === side) return;
+    try {
+      await post('/api/chain/double-switch', { active: side === 1 });
+      d.activeSide = side;
+      S.state.doubleSwitch = side === 1;
+      renderEditor();
+    } catch (e) {
+      toast(e.message);
+    }
+  };
+
+  const canEnableDouble = d.enabled || d.canDouble;
+  const doublingSeg = el('div', { class: 'seg', role: 'group', 'aria-label': 'Single or Double mode' },
+    el('button', {
+      type: 'button',
+      class: !d.enabled ? 'active' : '',
+      'aria-pressed': !d.enabled ? 'true' : 'false',
+      title: `Switch ${b.name} to a single instance`,
+      onclick: () => setDoubling(false),
+    }, singleLbl),
+    el('button', {
+      type: 'button',
+      class: d.enabled ? 'active' : '',
+      'aria-pressed': d.enabled ? 'true' : 'false',
+      disabled: canEnableDouble ? undefined : '',
+      title: canEnableDouble ? `Run two ${b.name} instances (A & B) in this slot` : 'Cannot double this slot (not enough DSP or another block is already doubled)',
+      onclick: () => setDoubling(true),
+    }, doubleLbl));
+
+  const items = [
+    el('div', { class: 'dual-item' }, el('span', { class: 'label' }, 'Instances'), doublingSeg),
+  ];
+
+  if (d.enabled) {
+    const modeSeg = el('div', { class: 'seg', role: 'group', 'aria-label': 'Double mode' },
+      el('button', {
+        type: 'button',
+        class: !d.mode ? 'active' : '',
+        'aria-pressed': !d.mode ? 'true' : 'false',
+        title: 'Run A and B simultaneously in stereo with Width & Balance',
+        onclick: () => setDoubleMode(false),
+      }, stereoLbl),
+      el('button', {
+        type: 'button',
+        class: d.mode ? 'active' : '',
+        'aria-pressed': d.mode ? 'true' : 'false',
+        title: 'Switch between A and B (via footswitch or Active A/B button)',
+        onclick: () => setDoubleMode(true),
+      }, switchLbl));
+    items.push(el('div', { class: 'dual-item' }, el('span', { class: 'label' }, 'Routing'), modeSeg));
+
+    if (d.mode) {
+      const abSeg = el('div', { class: 'seg dual-active-seg', role: 'group', 'aria-label': 'Active dual side' },
+        el('button', {
+          type: 'button',
+          class: d.activeSide === 0 ? 'active' : '',
+          'aria-pressed': d.activeSide === 0 ? 'true' : 'false',
+          onclick: () => setActiveSide(0),
+        }, 'A'),
+        el('button', {
+          type: 'button',
+          class: d.activeSide === 1 ? 'active' : '',
+          'aria-pressed': d.activeSide === 1 ? 'true' : 'false',
+          onclick: () => setActiveSide(1),
+        }, 'B'));
+      items.push(el('div', { class: 'dual-item' }, el('span', { class: 'label' }, 'Active'), abSeg));
+    }
+  }
+
+  return el('div', { class: 'dual-bar' }, ...items);
+}
+
+function buildPresetPicker(b, side = 0, curPreset = b.preset) {
   const base = b.name.replace(/ 2$/, '');
-  const sel = el('select', { class: 'preset-select', title: 'Load a preset for this block', 'aria-label': 'Block preset' });
-  const isCustom = !!b.preset && !b.preset.startsWith('+');
+  const sideLabel = b.dual?.enabled ? (side === 1 ? ' (B)' : ' (A)') : '';
+  const sel = el('select', { class: 'preset-select', title: `Load a preset for ${b.name}${sideLabel}`, 'aria-label': `Block preset${sideLabel}` });
+  const isCustom = !!curPreset && !curPreset.startsWith('+');
   const fill = (presets) => {
-    const cur = b.preset || '';
+    const cur = curPreset || '';
     const opts = [el('option', { value: '' }, cur ? `Preset: ${cur}` : 'Load preset…')];
     for (const p of presets) {
       const opt = el('option', { value: p }, p);
@@ -455,8 +600,8 @@ function buildPresetPicker(b) {
     if (!preset) return;
     sel.disabled = true;
     try {
-      S.block = await post('/api/block/preset', { name: b.name, preset });
-      toast2(`Loaded preset “${preset}”`);
+      S.block = await post('/api/block/preset', { name: b.name, preset, side });
+      toast2(`Loaded preset “${preset}”${sideLabel}`);
       renderEditor();
     } catch (e) {
       toast(e.message);
@@ -466,7 +611,7 @@ function buildPresetPicker(b) {
   const cached = presetCache.get(base);
   if (cached) fill(cached);
   else {
-    sel.replaceChildren(el('option', { value: '' }, b.preset ? `Preset: ${b.preset}` : 'Presets…'));
+    sel.replaceChildren(el('option', { value: '' }, curPreset ? `Preset: ${curPreset}` : 'Presets…'));
     fetch(`/api/presets?model=${encodeURIComponent(base)}`)
       .then((r) => (r.ok ? r.json() : { presets: [] }))
       .then(({ presets = [] }) => {
@@ -478,22 +623,22 @@ function buildPresetPicker(b) {
 
   // Save / Rename / Delete custom block presets
   const menu = el('div', { class: 'preset-menu', hidden: '' },
-    el('button', { onclick: () => { menu.hidden = true; saveBlockPreset(b); } }, 'Save preset…'),
+    el('button', { onclick: () => { menu.hidden = true; saveBlockPreset(b, side, curPreset); } }, 'Save preset…'),
     el('button', {
       disabled: isCustom ? undefined : '',
-      title: isCustom ? `Rename “${b.preset}”` : 'Select a custom preset (non-"+") to rename',
-      onclick: () => { menu.hidden = true; renameBlockPreset(b); },
+      title: isCustom ? `Rename “${curPreset}”` : 'Select a custom preset (non-"+") to rename',
+      onclick: () => { menu.hidden = true; renameBlockPreset(b, curPreset); },
     }, 'Rename preset…'),
     el('button', {
       class: 'danger',
       disabled: isCustom ? undefined : '',
-      title: isCustom ? `Delete “${b.preset}”` : 'Factory presets cannot be deleted',
-      onclick: () => { menu.hidden = true; deleteBlockPreset(b); },
+      title: isCustom ? `Delete “${curPreset}”` : 'Factory presets cannot be deleted',
+      onclick: () => { menu.hidden = true; deleteBlockPreset(b, curPreset); },
     }, 'Delete preset…'));
   const menuBtn = el('button', {
     class: 'ghost icon-btn',
     title: 'Save, rename, or delete block presets',
-    'aria-label': 'Preset actions',
+    'aria-label': `Preset actions${sideLabel}`,
     onclick: (e) => {
       e.stopPropagation();
       const opening = menu.hidden;
@@ -508,16 +653,17 @@ function buildPresetPicker(b) {
   return wrap;
 }
 
-async function saveBlockPreset(b) {
+async function saveBlockPreset(b, side = 0, curPreset = b.preset) {
   const base = b.name.replace(/ 2$/, '');
+  const sideLabel = b.dual?.enabled ? (side === 1 ? ' (B)' : ' (A)') : '';
   let res;
-  const c = await modal(`Save ${b.name} preset`,
+  const c = await modal(`Save ${b.name}${sideLabel} preset`,
     'Saves this block’s current settings as a reusable user preset on the unit.',
     [{ label: 'Cancel' }, {
       label: 'Save preset', primary: true,
-      run: async (val) => { res = await post('/api/block/preset/save', { name: b.name, preset: val }); },
+      run: async (val) => { res = await post('/api/block/preset/save', { name: b.name, preset: val, side }); },
     }],
-    { input: b.preset && !b.preset.startsWith('+') ? b.preset : '' });
+    { input: curPreset && !curPreset.startsWith('+') ? curPreset : '' });
   if (c === 'Save preset' && res) {
     presetCache.set(base, res.presets);
     S.block = res.block;
@@ -526,9 +672,8 @@ async function saveBlockPreset(b) {
   }
 }
 
-async function renameBlockPreset(b) {
+async function renameBlockPreset(b, oldPreset = b.preset) {
   const base = b.name.replace(/ 2$/, '');
-  const oldPreset = b.preset;
   let res;
   const c = await modal(`Rename preset “${oldPreset}”`,
     'Enter a new name for this user preset.',
@@ -545,9 +690,8 @@ async function renameBlockPreset(b) {
   }
 }
 
-async function deleteBlockPreset(b) {
+async function deleteBlockPreset(b, preset = b.preset) {
   const base = b.name.replace(/ 2$/, '');
-  const preset = b.preset;
   let res;
   const c = await modal(`Delete preset “${preset}”?`,
     `Permanently removes the user preset “${preset}” for ${base} from the unit.`,
@@ -1341,9 +1485,24 @@ function onChange({ path, prop, value }) {
   }
   if (path === '/Evil/Engine/GlobalEQMain' || path === '/Evil/Engine/GlobalEQAmp') { eqPanel.onChange(path, prop, value); return; }
   if (path === '/Evil/Engine/Mic' || path === '/Evil/Engine/MicDryOut') { micPanel.onChange(path, prop, value); return; }
+  if (path === '/Evil/Engine/Patch/Chain' && prop === 'DoubleSwitch') {
+    S.state.doubleSwitch = value === true;
+    if (S.block?.dual) {
+      const side = value === true ? 1 : 0;
+      if (S.block.dual.activeSide !== side) {
+        S.block.dual.activeSide = side;
+        if (S.block.dual.enabled && S.block.dual.mode) renderEditor();
+      }
+    }
+    return;
+  }
   if (prop === 'Doubling') {
     const slot = S.state.chain.find((s) => s.path === path);
     if (slot) { slot.doubling = value === true; renderChain(); }
+    if (S.block?.path === path && !editedRecently(path, 'Doubling')) return reselectSoon();
+  }
+  if (prop === 'DoubleMode' && S.block?.path === path && !editedRecently(path, 'DoubleMode')) {
+    return reselectSoon();
   }
   if (path === '/Evil/Engine/Tempo' && prop === 'Tempo') {
     S.state.tempo.real = 30 + 210 * value; // Tempo range is 30-240 BPM, linear
@@ -1360,7 +1519,17 @@ function onChange({ path, prop, value }) {
   if (S.block?.path === path && (prop === 'labels' || prop === 'order')) return reselectSoon();
   if (S.block?.path === path && !editedRecently(path, prop)) {
     if (prop === 'On') { S.block.on = value; renderBypass(); }
-    else if (prop === 'PresetName') { S.block.preset = value; renderEditor(); }
+    else if (prop === 'PresetName') {
+      S.block.preset = value;
+      const gA = S.block.groups?.find((g) => g.side === 0);
+      if (gA) gA.preset = value;
+      renderEditor();
+    } else if (prop === 'PresetName2' && S.block.dual) {
+      S.block.dual.preset2 = value;
+      const gB = S.block.groups?.find((g) => g.side === 1);
+      if (gB) gB.preset = value;
+      renderEditor();
+    }
     else S.controls.get(prop)?.(value);
   }
 }

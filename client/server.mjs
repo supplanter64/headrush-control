@@ -101,7 +101,7 @@ async function applyHistoryEntry(entry, dir) {
   if (entry.kind === 'block') {
     const ser = dir === 'undo' ? entry.before : entry.after;
     if (typeof ser === 'string' && ser) {
-      await hr.call(BLOCKS, 'deserializeBlock', [entry.name, 0, ser]);
+      await hr.call(BLOCKS, 'deserializeBlock', [entry.name, entry.side ?? 0, ser]);
     }
     return;
   }
@@ -346,14 +346,44 @@ async function blockView(name) {
   };
   const main = order.map((k, i) => (hasLabels && !labels[i] ? null : describe(k, labels[i] ?? k))).filter(Boolean);
   const shown = new Set(order);
+  // Dual-capable blocks (NAM, Amp, Cab, IR, Clones) expose Doubling / DoubleMode / Width / Balance
+  // in `order` with blank `labels` because the unit renders them in a dedicated dual header bar.
+  let dual = null;
+  if (props.Doubling) {
+    const [chainInfo, chainSlots] = await Promise.all([
+      hr.get(CHAIN).catch(() => ({})),
+      hr.chain().catch(() => []),
+    ]);
+    const slotEntry = chainSlots.find((s) => s.path === p);
+    const canDouble = slotEntry ? chainInfo[`CanDouble${slotEntry.slot}`] !== false : true;
+    dual = {
+      enabled: v.Doubling === true,
+      canDouble,
+      doublingStates: props.Doubling['x-options']?.strings ?? ['Single', 'Double'],
+      mode: v.DoubleMode === true,
+      modeStates: props.DoubleMode?.['x-options']?.strings ?? ['Stereo', 'Switch'],
+      activeSide: chainInfo.DoubleSwitch === true ? 1 : 0,
+      preset2: v.PresetName2 ?? '',
+      width: props.Width ? describe('Width', 'Width') : null,
+      balance: props.Balance ? describe('Balance', 'Balance') : null,
+    };
+  }
   // Dual blocks (e.g. Neural Amp Modeler) carry a second set of parameters suffixed "2".
   const groups = [];
   if (main.some((c) => /2$/.test(c.key) && props[c.key.slice(0, -1)])) {
     const isB = (c) => /2$/.test(c.key) && props[c.key.slice(0, -1)];
     const isA = (c) => props[`${c.key}2`];
-    groups.push({ title: 'Parameters', controls: main.filter((c) => !isA(c) && !isB(c)) });
-    groups.push({ title: 'A', controls: main.filter(isA) });
-    groups.push({ title: v.Doubling === false ? 'B (used in Double mode)' : 'B', controls: main.filter(isB) });
+    const shared = main.filter((c) => !isA(c) && !isB(c));
+    const aCtrls = main.filter(isA);
+    const bCtrls = main.filter(isB);
+    if (dual && !dual.enabled) {
+      // Single mode: show only the single-instance controls (hide B row until Double is enabled).
+      groups.push({ title: 'Parameters', controls: [...shared, ...aCtrls] });
+    } else {
+      if (shared.length) groups.push({ title: 'Parameters', controls: shared });
+      groups.push({ title: 'A', side: 0, preset: v.PresetName ?? '', controls: aCtrls });
+      groups.push({ title: 'B', side: 1, preset: v.PresetName2 ?? '', controls: bCtrls });
+    }
   } else {
     groups.push({ title: 'Parameters', controls: main });
   }
@@ -364,7 +394,7 @@ async function blockView(name) {
   groups.push({ title: 'Slot EQ & mix', controls: slot });
   const IO_BLOCKS = ['Input', 'Output', 'Mix', 'Input Vocal', 'Output Vocal'];
   const category = IO_BLOCKS.includes(name) ? name : await categoryOf(name);
-  return { name, path: p, on: v.On, preset: v.PresetName, category, groups: groups.filter((g) => g.controls.length) };
+  return { name, path: p, on: v.On, preset: v.PresetName, category, dual, groups: groups.filter((g) => g.controls.length) };
 }
 
 // ---- Rigs & setlists --------------------------------------------------------------------
@@ -1331,35 +1361,38 @@ function sanitizeHost(raw) {
   return s;
 }
 
-async function loadBlockPresetInPlace(name, preset) {
+async function loadBlockPresetInPlace(name, preset, side = 0) {
   if (!name || typeof name !== 'string') throw Object.assign(new Error('block name required'), { status: 400 });
+  const sideIdx = side === 1 ? 1 : 0;
   const base = name.replace(/ 2$/, '');
   const cat = await modelCatalog();
   if (!cat.byModel[base]) throw Object.assign(new Error(`unknown model: ${base}`), { status: 400 });
   const presets = await hr.call(BLOCKS, 'blockPresets', [base]);
   if (!presets.includes(preset)) throw Object.assign(new Error(`no preset "${preset}" for ${base}`), { status: 400 });
-  const beforeSer = await hr.call(BLOCKS, 'serializeBlock', [name, 0]).catch(() => null);
-  const ok = await hr.call(BLOCKS, 'loadBlockPreset', [name, preset, 0]);
+  const beforeSer = await hr.call(BLOCKS, 'serializeBlock', [name, sideIdx]).catch(() => null);
+  const ok = await hr.call(BLOCKS, 'loadBlockPreset', [name, preset, sideIdx]);
   if (ok === false) throw new Error(`the unit refused to load preset "${preset}"`);
   setEdited(true);
   if (typeof beforeSer === 'string' && beforeSer) {
-    const afterSer = await hr.call(BLOCKS, 'serializeBlock', [name, 0]).catch(() => null);
+    const afterSer = await hr.call(BLOCKS, 'serializeBlock', [name, sideIdx]).catch(() => null);
     if (typeof afterSer === 'string' && afterSer && afterSer !== beforeSer) {
-      recordHistory({ kind: 'block', name, label: `${name} · Preset “${preset}”`, before: beforeSer, after: afterSer });
+      const sideLbl = sideIdx === 1 ? ' (B)' : '';
+      recordHistory({ kind: 'block', name, side: sideIdx, label: `${name}${sideLbl} · Preset “${preset}”`, before: beforeSer, after: afterSer });
     }
   }
   return blockView(name);
 }
 
-async function saveBlockPreset(name, preset) {
+async function saveBlockPreset(name, preset, side = 0) {
   if (!name || typeof name !== 'string') throw Object.assign(new Error('block name required'), { status: 400 });
+  const sideIdx = side === 1 ? 1 : 0;
   const base = name.replace(/ 2$/, '');
   const cat = await modelCatalog();
   if (!cat.byModel[base]) throw Object.assign(new Error(`unknown model: ${base}`), { status: 400 });
   const clean = cleanName(preset);
   if (!clean) throw Object.assign(new Error('give the preset a name'), { status: 400 });
   if (clean.startsWith('+')) throw Object.assign(new Error('custom preset names cannot start with "+"'), { status: 400 });
-  const ok = await hr.call(BLOCKS, 'createPreset', [name, 0, clean, true]);
+  const ok = await hr.call(BLOCKS, 'createPreset', [name, sideIdx, clean, true]);
   if (ok === false) throw new Error(`the unit refused to save preset "${clean}"`);
   const [presets, block] = await Promise.all([hr.call(BLOCKS, 'blockPresets', [base]), blockView(name)]);
   return { ok: true, preset: clean, presets, block };
@@ -2109,7 +2142,7 @@ async function state() {
     Promise.all(chain.map(async (s) => {
       if (!s.path) return {};
       const [v, category] = await Promise.all([hr.get(s.path).catch(() => ({})), categoryOf(s.name)]);
-      return { on: v.On, doubling: v.Doubling === true, category };
+      return { on: v.On, doubling: v.Doubling === true, canDouble: c[`CanDouble${s.slot}`] === true, category };
     })),
     capabilitiesView(rigsRaw),
   ]);
@@ -2117,6 +2150,7 @@ async function state() {
     rig: rigs.loaded,
     capabilities,
     routing: c.Routing,
+    doubleSwitch: c.DoubleSwitch === true,
     chain: chain.map((s, i) => ({ ...s, ...extra[i] })),
     tempo: tempo.Tempo,
   };
@@ -2199,12 +2233,29 @@ http.createServer(async (req, res) => {
     if (url.pathname === '/api/state') return json(res, 200, await state());
     if (url.pathname === '/api/block') return json(res, 200, await blockView(url.searchParams.get('name')));
     if (url.pathname === '/api/block/preset' && req.method === 'POST') {
-      const { name, preset } = await readBody(req);
-      return json(res, 200, await loadBlockPresetInPlace(name, preset));
+      const { name, preset, side } = await readBody(req);
+      return json(res, 200, await loadBlockPresetInPlace(name, preset, side));
     }
     if (url.pathname === '/api/block/preset/save' && req.method === 'POST') {
-      const { name, preset } = await readBody(req);
-      return json(res, 200, await saveBlockPreset(name, preset));
+      const { name, preset, side } = await readBody(req);
+      return json(res, 200, await saveBlockPreset(name, preset, side));
+    }
+    if (url.pathname === '/api/chain/double-switch' && req.method === 'POST') {
+      const { active } = await readBody(req);
+      const next = !!active;
+      const prev = await hr.get(CHAIN).catch(() => null);
+      await hr.setParams(CHAIN, { DoubleSwitch: next });
+      setEdited(true);
+      if (prev && prev.DoubleSwitch !== next) {
+        recordHistory({
+          kind: 'props',
+          label: `Dual A/B Switch → ${next ? 'B' : 'A'}`,
+          coalesceKey: `props:${CHAIN}:DoubleSwitch`,
+          before: { path: CHAIN, typed: { DoubleSwitch: !!prev.DoubleSwitch } },
+          after: { path: CHAIN, typed: { DoubleSwitch: next } },
+        });
+      }
+      return json(res, 200, { ok: true, activeSide: next ? 1 : 0 });
     }
     if (url.pathname === '/api/block/preset/rename' && req.method === 'POST') {
       const { name, oldPreset, newPreset } = await readBody(req);
@@ -2283,7 +2334,12 @@ http.createServer(async (req, res) => {
           : { ...props };
         const changed = keys.some((k) => typedBefore[k] !== typedAfter[k]);
         if (changed) {
-          const kLabel = keys.length === 1 ? (keys[0] === 'On' ? (typedAfter.On ? 'On' : 'Bypass') : keys[0]) : `${keys.length} params`;
+          const kLabel = keys.length === 1
+            ? (keys[0] === 'On' ? (typedAfter.On ? 'On' : 'Bypass')
+              : keys[0] === 'Doubling' ? (typedAfter.Doubling ? 'Double' : 'Single')
+              : keys[0] === 'DoubleMode' ? (typedAfter.DoubleMode ? 'Switch mode' : 'Stereo mode')
+              : keys[0])
+            : `${keys.length} params`;
           recordHistory({
             kind: 'props',
             label: `${prettyPathLabel(p)} · ${kLabel}`,

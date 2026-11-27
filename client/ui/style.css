@@ -342,8 +342,20 @@ main { padding: 20px 24px; display: grid; gap: 20px; }
   color: var(--muted); letter-spacing: .04em;
 }
 .node.block .dbl {
-  position: absolute; bottom: calc(100% + 2px); left: -2px; font-size: max(8px, .7cqw); color: var(--muted);
+  position: absolute; bottom: calc(100% + 2px); left: -2px; font-size: max(8px, .72cqw); font-weight: 700;
+  color: var(--cat); letter-spacing: .04em;
 }
+.node.block.doubled::after {
+  content: ""; position: absolute; inset: 0; transform: translate(4px, 4px); border-radius: 22%;
+  background: color-mix(in srgb, var(--cat) 5%, var(--panel-2));
+  border: 1.5px solid color-mix(in srgb, var(--cat) 55%, var(--line));
+  z-index: 0; pointer-events: none;
+}
+.node.block.doubled.bypassed::after {
+  border-style: dashed; background: var(--panel); border-color: color-mix(in srgb, var(--cat) 35%, #3a3f46);
+}
+.node.block.doubled .sq { z-index: 1; }
+.node.block.doubled .pwr { z-index: 2; }
 .node.block .pwr {
   position: absolute; top: -5px; right: -5px; width: 28%; height: 28%; min-width: 12px; min-height: 12px; padding: 0;
   border-radius: 50%; border: 2px solid var(--panel); background: var(--off); cursor: pointer; opacity: 0; transition: opacity .12s;
@@ -405,6 +417,21 @@ main { padding: 20px 24px; display: grid; gap: 20px; }
 .bypass:hover:not(.on) { background: var(--btn-hover); }
 .bypass.on { background: var(--accent-dim); border-color: var(--accent); }
 .group-title { margin: 22px 0 10px; }
+.dual-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px;
+  padding: 10px 14px; margin-bottom: 6px;
+  background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px;
+}
+.dual-bar .dual-item { display: flex; align-items: center; gap: 8px; }
+.dual-bar .seg button[disabled] { opacity: .45; cursor: not-allowed; }
+.group-head {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+  margin: 22px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line);
+}
+.group-head.is-active { border-bottom-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+.group-head-left { display: flex; align-items: center; gap: 8px; }
+.group-head .group-title { margin: 0; }
+.group-head .dual-active-pill { font-size: 10px; padding: 2px 7px; }
 .controls { display: flex; flex-wrap: wrap; gap: 18px 26px; }
 
 .param-num { display: contents; }

@@ -69,8 +69,20 @@ function createMockCoreUnit() {
       value: { Tempo: 0.4285714 },
     },
     '/Evil/Engine/Patch/Chain': {
-      meta: { properties: { Routing: { type: 'integer', minimum: 0, maximum: 9 }, ModuleType1: { type: 'integer', minimum: 0, maximum: 10 }, ModuleType2: { type: 'integer', minimum: 0, maximum: 10 } } },
-      value: { Routing: 0, ModuleType1: 1, ModuleType2: 2, ...Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`ModuleType${i + 3}`, 0])) },
+      meta: {
+        properties: {
+          Routing: { type: 'integer', minimum: 0, maximum: 9 },
+          ModuleType1: { type: 'integer', minimum: 0, maximum: 10 },
+          ModuleType2: { type: 'integer', minimum: 0, maximum: 10 },
+          CanDouble1: { type: 'boolean' },
+          CanDouble2: { type: 'boolean' },
+          DoubleSwitch: { type: 'boolean', 'x-options': { strings: ['A', 'B'] } },
+        },
+      },
+      value: {
+        Routing: 0, ModuleType1: 1, ModuleType2: 2, CanDouble1: false, CanDouble2: true, DoubleSwitch: false,
+        ...Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`ModuleType${i + 3}`, 0])),
+      },
     },
     '/Evil/Engine/Patch/Rig': {
       meta: { properties: { ExtAmp: { type: 'integer', minimum: 0, maximum: 3, 'x-options': { strings: ['None', 'Tip', 'Ring', 'Both'] } }, MIDIOut: { type: 'string' } } },
@@ -81,8 +93,28 @@ function createMockCoreUnit() {
       value: { On: true, Drive: 0.5, PresetName: '+Default', order: ['Drive'], labels: ['Drive'] },
     },
     '/Evil/Engine/Patch/Neural_Amp_Modeler': {
-      meta: { properties: { On: { type: 'boolean' }, LoadedClone: { type: 'string', 'x-options': { fileType: 9, startPath: 'Neural Amp Modeler' } } } },
-      value: { On: true, LoadedClone: 'Neural Amp Modeler/User/Amp.nam', order: ['LoadedClone'], labels: ['Model File'] },
+      meta: {
+        properties: {
+          On: { type: 'boolean' },
+          Doubling: { type: 'boolean', 'x-options': { default: false, strings: ['Single', 'Double'] } },
+          DoubleMode: { type: 'boolean', 'x-options': { default: false, strings: ['Stereo', 'Switch'] } },
+          Input: { type: 'number', minimum: -20, maximum: 20, 'x-options': { format: '% .1f dB', default: 0.5 } },
+          Input2: { type: 'number', minimum: -20, maximum: 20, 'x-options': { format: '% .1f dB', default: 0.5 } },
+          LoadedClone: { type: 'string', 'x-options': { fileType: 9, startPath: 'Neural Amp Modeler' } },
+          LoadedClone2: { type: 'string', 'x-options': { fileType: 9, startPath: 'Neural Amp Modeler' } },
+          Width: { type: 'number', minimum: 0, maximum: 100, 'x-options': { format: '%.0f', default: 1 } },
+          Balance: { type: 'number', minimum: -100, maximum: 100, 'x-options': { format: '%.0f', default: 0.5 } },
+          PresetName: { type: 'string' },
+          PresetName2: { type: 'string' },
+        },
+      },
+      value: {
+        On: true, Doubling: true, DoubleMode: false, Input: 0.5, Input2: 0.6,
+        LoadedClone: 'Neural Amp Modeler/User/Amp.nam', LoadedClone2: '',
+        Width: 1, Balance: 0.5, PresetName: '+Default', PresetName2: 'My Custom',
+        order: ['Doubling', 'DoubleMode', 'Input', 'LoadedClone', 'Input2', 'LoadedClone2', 'Width', 'Balance'],
+        labels: ['', '', 'Input', 'Model File', 'Input', 'Model File', '', ''],
+      },
     },
     '/Evil/Engine/FootSwitch': { meta: { properties: fsMeta }, value: fsProps },
     '/Evil/Engine/Pedal1': { meta: { properties: { PedalMode: { type: 'integer', minimum: 0, maximum: 2 }, AutoEngageMode: { type: 'integer', minimum: 0, maximum: 2 }, AutoEngageDelay: { type: 'number', minimum: 0, maximum: 5000 } } }, value: { PedalMode: 1, AutoEngageMode: 0, AutoEngageDelay: 0, Module1: 'Unassigned', Module2: 'Unassigned', Module3: 'Unassigned', Module4: 'Unassigned', ModuleList1: ['Unassigned'], ModuleList2: ['Unassigned'], ModuleList3: ['Unassigned'], ModuleList4: ['Unassigned'] } },
@@ -568,5 +600,42 @@ describe('Bridge server API & validation paths', () => {
     } finally {
       await new Promise((r) => destServer.close(r));
     }
+  });
+
+  it('exposes Single/Double controls, hides B controls in Single mode, and switches A/B & Side B presets', async () => {
+    // Initially Doubling = true (Double Stereo mode)
+    const dbl = await api('/api/block?name=Neural%20Amp%20Modeler');
+    assert.equal(dbl.status, 200);
+    assert.equal(dbl.json.dual.enabled, true);
+    assert.equal(dbl.json.dual.canDouble, true);
+    assert.equal(dbl.json.dual.mode, false);
+    assert.equal(dbl.json.dual.width.key, 'Width');
+    assert.equal(dbl.json.dual.balance.key, 'Balance');
+    assert.deepEqual(dbl.json.groups.map((g) => g.title), ['A', 'B']);
+
+    // Switch to Single mode (Doubling = false): B group disappears
+    const toSingle = await api('/api/set', { path: '/Evil/Engine/Patch/Neural_Amp_Modeler', props: { Doubling: false } });
+    assert.equal(toSingle.status, 200);
+    const single = await api('/api/block?name=Neural%20Amp%20Modeler');
+    assert.equal(single.status, 200);
+    assert.equal(single.json.dual.enabled, false);
+    assert.deepEqual(single.json.groups.map((g) => g.title), ['Parameters']);
+    assert.ok(!single.json.groups[0].controls.some((c) => /2$/.test(c.key)));
+
+    // Switch back to Double + Switch mode, then flip DoubleSwitch to B
+    await api('/api/set', { path: '/Evil/Engine/Patch/Neural_Amp_Modeler', props: { Doubling: true } });
+    await api('/api/set', { path: '/Evil/Engine/Patch/Neural_Amp_Modeler', props: { DoubleMode: true } });
+    const sw = await api('/api/chain/double-switch', { active: true });
+    assert.equal(sw.status, 200);
+    assert.equal(sw.json.activeSide, 1);
+    const afterSw = await api('/api/block?name=Neural%20Amp%20Modeler');
+    assert.equal(afterSw.json.dual.mode, true);
+    assert.equal(afterSw.json.dual.activeSide, 1);
+
+    // Load a preset onto Side B (side: 1)
+    mock.calls.length = 0;
+    const pB = await api('/api/block/preset', { name: 'Neural Amp Modeler', preset: '+Default', side: 1 });
+    assert.equal(pB.status, 200);
+    assert.ok(mock.calls.some((c) => c.kind === 'call' && c.method === 'loadBlockPreset' && c.args[2] === 1));
   });
 });
