@@ -15,6 +15,8 @@ import { UndoHistory } from './history.mjs';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const BIND = process.env.BIND ?? '0.0.0.0'; // set BIND=127.0.0.1 for localhost-only
+let activePort = PORT;
+let activeBind = BIND;
 const UI_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'ui');
 const DOCS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'docs');
 const hr = new HeadRush({ host: process.env.HR_HOST || undefined });
@@ -42,15 +44,15 @@ function lanAddresses() {
 }
 
 function bridgeInfo() {
-  const lanEnabled = BIND === '0.0.0.0' || BIND === '::';
+  const lanEnabled = activeBind === '0.0.0.0' || activeBind === '::';
   const addrs = lanEnabled ? lanAddresses() : [];
   return {
-    port: PORT,
-    bind: BIND,
+    port: activePort,
+    bind: activeBind,
     lanEnabled,
     addresses: addrs,
-    urls: addrs.map((a) => `http://${a.address}:${PORT}`),
-    performUrls: addrs.map((a) => `http://${a.address}:${PORT}/perform`),
+    urls: addrs.map((a) => `http://${a.address}:${activePort}`),
+    performUrls: addrs.map((a) => `http://${a.address}:${activePort}/perform`),
   };
 }
 
@@ -297,12 +299,16 @@ hr.on('open', () => {
 hr.on('close', () => broadcast('device', hr.status()));
 hr.on('host', () => { catalog = null; fsCountCache = null; categories.clear(); setEdited(false); clearHistory(); broadcast('device', hr.status()); });
 hr.on('error', () => broadcast('device', hr.status()));
-hr.connect().catch((e) => console.error('unit:', e.message)); // keeps retrying on its own
-// Keep an up-to-date list of online HeadRush units on LAN so the UI can show a 1-click unit switcher
-// whenever multiple units (e.g. Flex Prime + Core) are powered on. Skip periodic mDNS probes in local tests.
-if (!/^127\.0\.0\.1(?::\d+)?$/.test(process.env.HR_HOST ?? '')) {
-  refreshDiscoveredUnits();
-  setInterval(refreshDiscoveredUnits, 45_000).unref();
+let discoveryTimer = null;
+function startUnitDiscovery() {
+  hr.connect().catch((e) => console.error('unit:', e.message)); // keeps retrying on its own
+  // Keep an up-to-date list of online HeadRush units on LAN so the UI can show a 1-click unit switcher
+  // whenever multiple units (e.g. Flex Prime + Core) are powered on. Skip periodic mDNS probes in local tests.
+  if (!discoveryTimer && !/^127\.0\.0\.1(?::\d+)?$/.test(process.env.HR_HOST ?? '')) {
+    refreshDiscoveredUnits();
+    discoveryTimer = setInterval(refreshDiscoveredUnits, 45_000);
+    discoveryTimer.unref();
+  }
 }
 
 // ---- Block view model -------------------------------------------------------------------
@@ -2168,7 +2174,7 @@ const TYPES = {
   '.webmanifest': 'application/manifest+json; charset=utf-8',
 };
 
-http.createServer(async (req, res) => {
+export const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   try {
     if (url.pathname === '/events') {
@@ -2502,14 +2508,47 @@ http.createServer(async (req, res) => {
     if (e.status) return json(res, e.status, { error: e.message });
     json(res, e.message.includes('must be') || e.message.includes('unknown property') ? 400 : 502, { error: e.message });
   }
-}).listen(PORT, BIND, () => {
-  const b = bridgeInfo();
-  console.log(`HeadRush UI on http://localhost:${PORT}  (unit ${unitLabel() ?? `auto-discover: ${hr.candidates.join(', ')}`})`);
-  if (b.lanEnabled && b.urls.length) {
-    console.log(`LAN Editor:   ${b.urls.join(', ')}`);
-    console.log(`LAN Perform:  ${b.performUrls.join(', ')}`);
-    console.log(`\nScan to open Perform on a phone or iPad (${b.performUrls[0]}):\n${qrTerminal(b.performUrls[0])}\n`);
-  } else if (!b.lanEnabled) {
-    console.log(`Localhost only (BIND=${BIND}). Use BIND=0.0.0.0 to allow phones/iPads on the LAN.`);
-  }
 });
+
+export function startServer({ port = PORT, bind = BIND, quiet = false } = {}) {
+  activeBind = bind;
+  startUnitDiscovery();
+  return new Promise((resolve, reject) => {
+    const onError = (err) => reject(err);
+    server.once('error', onError);
+    server.listen(port, bind, () => {
+      server.removeListener('error', onError);
+      const addr = server.address();
+      activePort = typeof addr === 'object' && addr ? addr.port : port;
+      const b = bridgeInfo();
+      if (!quiet) {
+        console.log(`HeadRush UI on http://localhost:${activePort}  (unit ${unitLabel() ?? `auto-discover: ${hr.candidates.join(', ')}`})`);
+        if (b.lanEnabled && b.urls.length) {
+          console.log(`LAN Editor:   ${b.urls.join(', ')}`);
+          console.log(`LAN Perform:  ${b.performUrls.join(', ')}`);
+          console.log(`\nScan to open Perform on a phone or iPad (${b.performUrls[0]}):\n${qrTerminal(b.performUrls[0])}\n`);
+        } else if (!b.lanEnabled) {
+          console.log(`Localhost only (BIND=${activeBind}). Use BIND=0.0.0.0 to allow phones/iPads on the LAN.`);
+        }
+      }
+      resolve({
+        server,
+        hr,
+        port: activePort,
+        bind: activeBind,
+        bridgeInfo,
+        close: () => new Promise((done) => {
+          if (discoveryTimer) { clearInterval(discoveryTimer); discoveryTimer = null; }
+          hr.disconnect();
+          for (const c of clients) { try { c.end(); } catch {} }
+          clients.clear();
+          server.close(() => done());
+          server.closeAllConnections?.();
+        }),
+      });
+    });
+  });
+}
+
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) startServer();
