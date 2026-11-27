@@ -1,10 +1,13 @@
 # HeadRush Control
 
 [![Tests](https://github.com/jtcornett/headrush-control/actions/workflows/test.yml/badge.svg)](https://github.com/jtcornett/headrush-control/actions/workflows/test.yml)
+[![Latest Release](https://img.shields.io/github/v/release/jtcornett/headrush-control?label=download&color=3ddc97)](https://github.com/jtcornett/headrush-control/releases/latest)
 ![Node.js 22+](https://img.shields.io/badge/node-%3E%3D22-3ddc97)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 
-Zero-dependency Node.js (22+) client, local LAN bridge, CLI, and custom web UI for **HeadRush Flex Prime**, **HeadRush Core**, and **HeadRush Prime** guitar processors over Wi-Fi/LAN.
+Standalone desktop app (macOS, Windows, Linux) and zero-dependency Node.js (22+) local LAN bridge, CLI, and custom web UI for **HeadRush Flex Prime**, **HeadRush Core**, and **HeadRush Prime** guitar processors over Wi-Fi/LAN.
+
+> **Download Standalone App:** Grab prebuilt **macOS** (Apple Silicon & Intel `.dmg`), **Windows** (`.exe` installer & portable), and **Linux** (`.AppImage`) binaries from **[GitHub Releases](https://github.com/jtcornett/headrush-control/releases/latest)** — no Node.js installation required.
 
 ## Screenshots
 
@@ -32,8 +35,9 @@ Zero-dependency Node.js (22+) client, local LAN bridge, CLI, and custom web UI f
 
 ## Requirements
 
-- **Node.js 22+** (uses built-in `fetch` and `WebSocket`, no `npm install` needed)
 - HeadRush unit connected to the same Wi-Fi/LAN with **Remote Web Control** enabled on the unit
+- **Standalone Desktop App**: macOS, Windows, or Linux (no Node.js required — download from **[GitHub Releases](https://github.com/jtcornett/headrush-control/releases/latest)**)
+- **Headless Bridge / CLI / Raspberry Pi**: **Node.js 22+** (uses built-in `fetch` and `WebSocket`, no `npm install` needed)
 
 ## Quick Start
 
@@ -41,8 +45,14 @@ Zero-dependency Node.js (22+) client, local LAN bridge, CLI, and custom web UI f
 
 For a double-click native window with built-in **Web MIDI** support, menu bar / system tray controls, and no Node.js installation required:
 
-- Download the latest installer (`.dmg` for macOS, `.exe` for Windows, `.AppImage` for Linux) from **[GitHub Releases](https://github.com/jtcornett/headrush-control/releases)**.
-- Or build it locally from the isolated `desktop/` wrapper (the core repo stays zero-dependency):
+1. Download the latest installer for your OS from **[GitHub Releases](https://github.com/jtcornett/headrush-control/releases/latest)**:
+   - **macOS (Apple Silicon)**: `HeadRush.Control-*-arm64.dmg`
+   - **macOS (Intel)**: `HeadRush.Control-*.dmg`
+   - **Windows**: `HeadRush.Control.Setup.*.exe` (installer) or `HeadRush.Control.*.exe` (portable)
+   - **Linux**: `HeadRush.Control-*.AppImage`
+2. *First-launch note (unsigned community builds)*: On macOS, if Gatekeeper warns that the app is from an unidentified developer, open **System Settings → Privacy & Security → Open Anyway** (or run `xattr -dr com.apple.quarantine "/Applications/HeadRush Control.app"`). On Windows SmartScreen, click **More info → Run anyway**.
+
+Or build the desktop app locally from the isolated `desktop/` wrapper (the core repo stays zero-dependency):
 
 ```sh
 cd desktop
