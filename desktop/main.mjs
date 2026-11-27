@@ -28,7 +28,10 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 app.on('second-instance', () => {
-  if (!mainWindow) return;
+  if (!mainWindow) {
+    createWindow('/');
+    return;
+  }
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
   mainWindow.focus();
@@ -280,11 +283,13 @@ app.on('window-all-closed', () => {
 
 let quitting = false;
 app.on('before-quit', async (event) => {
-  if (!ownedBridge || !bridge || quitting) return;
+  if (quitting) return;
   quitting = true;
-  event.preventDefault();
-  try {
-    await Promise.race([bridge.close(), new Promise((r) => setTimeout(r, 1000))]);
-  } catch {}
-  app.quit();
+  if (ownedBridge && bridge) {
+    event.preventDefault();
+    try {
+      await Promise.race([bridge.close(), new Promise((r) => setTimeout(r, 1000))]);
+    } catch {}
+    app.exit(0);
+  }
 });
