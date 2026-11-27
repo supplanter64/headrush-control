@@ -15,3 +15,9 @@ backup/
 # Logs & dependencies
 *.log
 node_modules/
+
+# Electron desktop staging & build outputs
+desktop/app/
+desktop/build/
+desktop/dist/
+desktop/package-lock.json

@@ -37,6 +37,26 @@ Zero-dependency Node.js (22+) client, local LAN bridge, CLI, and custom web UI f
 
 ## Quick Start
 
+### Option A: Standalone Desktop App (macOS / Windows / Linux)
+
+For a double-click native window with built-in **Web MIDI** support, menu bar / system tray controls, and no Node.js installation required:
+
+- Download the latest installer (`.dmg` for macOS, `.exe` for Windows, `.AppImage` for Linux) from **[GitHub Releases](https://github.com/jtcornett/headrush-control/releases)**.
+- Or build it locally from the isolated `desktop/` wrapper (the core repo stays zero-dependency):
+
+```sh
+cd desktop
+npm install
+npm start          # run the desktop app in dev mode
+npm run dist:mac   # build macOS .dmg & .zip (or dist:win / dist:linux)
+```
+
+> **Note**: While the desktop app is open, it still exposes the local bridge on `0.0.0.0:8787`, so your **iPad, iPhone, or Android tablet** on the same Wi-Fi can connect directly to `/perform` (use **File → Copy LAN Perform URL** or scan the QR code in the **Live** popover). If a background bridge is already running on port `8787`, the desktop app automatically shares it.
+
+### Option B: Zero-Dependency Headless Bridge (Mac, Windows, Linux, Raspberry Pi, Mini PC)
+
+Requires **Node.js 22+** with **no `npm install` needed** — ideal for running on a **Raspberry Pi**, mini PC, or background server and accessing from an **iPad, Android tablet, or any browser** on the same Wi-Fi:
+
 ```sh
 npm start
 # or directly: node client/server.mjs
@@ -44,8 +64,10 @@ npm start
 
 On startup, the bridge:
 1. Auto-discovers your HeadRush unit over mDNS (`headrushflexprime.local`, `headrushcore.local`, `headrushprime.local`).
-2. Listens on `0.0.0.0:8787` so both your computer and any phone/iPad on the same Wi-Fi can connect.
+2. Listens on `0.0.0.0:8787` so both your computer and any phone/iPad/Android tablet on the same Wi-Fi can connect.
 3. Prints the local URL (`http://localhost:8787`), LAN URLs, and a scannable terminal QR code for Performance Mode (`/perform`).
+
+> **Install as a Tablet / Dock PWA**: Once the bridge is running, open it in Safari on iPad/iPhone (**Share → Add to Home Screen**), Chrome on Android (**Add to Home screen**), or Safari on macOS (**File → Add to Dock…**) to run it full-screen like a native app.
 
 ### Environment Variables
 
@@ -126,6 +148,10 @@ docs/
   HEADRUSH_API.md        # Complete Flex Prime & Core HTTP/WebSocket API reference
   api-core.json          # HeadRush Core (HV01) JSON API schema baseline
   api-flexprime.json     # HeadRush Flex Prime (HG12) JSON API schema baseline
+desktop/
+  main.mjs               # Standalone Electron desktop wrapper (window, tray, Web MIDI, LAN bridge)
+  package.json           # Isolated Electron & electron-builder config (core repo stays 0-dep)
+  scripts/stage.mjs      # Stages client/, api-snapshot.mjs & docs/api-*.json before packaging
 ```
 
 ## Background Service (macOS LaunchAgent)
