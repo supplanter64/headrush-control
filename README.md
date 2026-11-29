@@ -1,13 +1,13 @@
 # HeadRush Control
 
-[![Tests](https://github.com/jtcornett/headrush-control/actions/workflows/test.yml/badge.svg)](https://github.com/jtcornett/headrush-control/actions/workflows/test.yml)
-[![Latest Release](https://img.shields.io/github/v/release/jtcornett/headrush-control?label=download&color=3ddc97)](https://github.com/jtcornett/headrush-control/releases/latest)
+[![Tests](https://github.com/supplanter64/headrush-control/actions/workflows/test.yml/badge.svg)](https://github.com/supplanter64/headrush-control/actions/workflows/test.yml)
+[![Latest Release](https://img.shields.io/github/v/release/supplanter64/headrush-control?label=download&color=3ddc97)](https://github.com/supplanter64/headrush-control/releases/latest)
 ![Node.js 22+](https://img.shields.io/badge/node-%3E%3D22-3ddc97)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 
 Standalone desktop app (macOS, Windows, Linux) and zero-dependency Node.js (22+) local LAN bridge, CLI, and custom web UI for **HeadRush Flex Prime**, **HeadRush Core**, and **HeadRush Prime** guitar processors over Wi-Fi/LAN.
 
-> **Download Standalone App:** Grab prebuilt **macOS** (Apple Silicon & Intel `.dmg`), **Windows** (`.exe` installer & portable), and **Linux** (`.AppImage`) binaries from **[GitHub Releases](https://github.com/jtcornett/headrush-control/releases/latest)** — no Node.js installation required.
+> **Download Standalone App:** Grab prebuilt **macOS** (Apple Silicon & Intel `.dmg`), **Windows** (`.exe` installer & portable), and **Linux** (`.AppImage`) binaries from **[GitHub Releases](https://github.com/supplanter64/headrush-control/releases/latest)** — no Node.js installation required.
 
 ## Screenshots
 
@@ -36,7 +36,7 @@ Standalone desktop app (macOS, Windows, Linux) and zero-dependency Node.js (22+)
 ## Requirements
 
 - HeadRush unit connected to the same Wi-Fi/LAN with **Remote Web Control** enabled on the unit
-- **Standalone Desktop App**: macOS, Windows, or Linux (no Node.js required — download from **[GitHub Releases](https://github.com/jtcornett/headrush-control/releases/latest)**)
+- **Standalone Desktop App**: macOS, Windows, or Linux (no Node.js required — download from **[GitHub Releases](https://github.com/supplanter64/headrush-control/releases/latest)**)
 - **Headless Bridge / CLI / Raspberry Pi**: **Node.js 22+** (uses built-in `fetch` and `WebSocket`, no `npm install` needed)
 
 ## Quick Start
@@ -45,7 +45,7 @@ Standalone desktop app (macOS, Windows, Linux) and zero-dependency Node.js (22+)
 
 For a double-click native window with built-in **Web MIDI** support, menu bar / system tray controls, and no Node.js installation required:
 
-1. Download the latest installer for your OS from **[GitHub Releases](https://github.com/jtcornett/headrush-control/releases/latest)**:
+1. Download the latest installer for your OS from **[GitHub Releases](https://github.com/supplanter64/headrush-control/releases/latest)**:
    - **macOS (Apple Silicon)**: `HeadRush.Control-*-arm64.dmg`
    - **macOS (Intel)**: `HeadRush.Control-*.dmg`
    - **Windows**: `HeadRush.Control.Setup.*.exe` (installer) or `HeadRush.Control.*.exe` (portable)
@@ -222,7 +222,7 @@ npm test
 
 ## Contributors
 
-- **James Cornett** ([@jtcornett](https://github.com/jtcornett)) — Hardware testing, architecture direction, and project owner
+- **James Cornett** ([@supplanter64](https://github.com/supplanter64)) — Hardware testing, architecture direction, and project owner
 - **Google Gemini** ([@gemini-code-assist](https://github.com/gemini-code-assist)) — API reverse-engineering, bridge server, web UI, documentation, and test suite (built with Antigravity)
 
 ## Disclaimer & Trademarks
