@@ -84,6 +84,8 @@ function renderHeader() {
   $('#dirty').hidden = !(rig.dirty || S.edited);
   if (S.rigs) $('#setlistName').textContent = S.rigs.setlist.name;
   $('#tempo').textContent = fmt(tempo.format ?? '%.1f', tempo.real);
+  const beatMs = `${(60000 / Math.max(30, Math.min(240, tempo.real || 120))).toFixed(1)}ms`;
+  $('#tempoLed')?.style.setProperty('--beat-ms', beatMs);
   const cIdx = rig.color ?? S.rigs?.loaded?.color ?? 0;
   $('#rigColorDot').style.background = rigColorHex(cIdx);
   $('#rigColorBtn').title = `Rig color: ${rigColorName(cIdx)} (click to change)`;
@@ -298,6 +300,191 @@ $('#themeBtn')?.addEventListener('click', () => {
   toast2(`Theme: ${THEME_BTN_LABELS[next]?.slice(2) ?? next}`);
 });
 
+// ---- Basic / Advanced UI Mode & Customizable Visibility Profiles ------------------------
+const UI_MODE_KEY = 'hrUiMode';
+const UI_PROFILES_KEY = 'hrUiProfiles';
+const DEFAULT_UI_PROFILES = {
+  advanced: { showSlotEq: true, showBadges: true, showToolbarExtras: true, showUndoHistory: true, showUnitArtwork: true },
+  basic: { showSlotEq: false, showBadges: false, showToolbarExtras: false, showUndoHistory: false, showUnitArtwork: false },
+};
+const UI_VIS_ITEMS = [
+  ['showSlotEq', 'Slot EQ & mix strip', 'Show per-block Slot EQ, Mix, and Phase controls below parameters'],
+  ['showBadges', 'Footswitch & A|B badges', 'Show FS#, S#, and A|B indicators above blocks in the signal chain'],
+  ['showToolbarExtras', 'Extra toolbar buttons', 'Show EQ, Drums, Mic, and Tuner buttons in the top bar'],
+  ['showUndoHistory', 'Undo / Redo / A/B bar', 'Show Undo, Redo, A/B Compare, and Edit History in the header'],
+  ['showUnitArtwork', 'Unit artwork toggle', 'Show the optional Unit artwork checkbox in the chain bar'],
+];
+function loadUiProfiles() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(UI_PROFILES_KEY) || '{}');
+    return {
+      advanced: { ...DEFAULT_UI_PROFILES.advanced, ...(raw.advanced || {}) },
+      basic: { ...DEFAULT_UI_PROFILES.basic, ...(raw.basic || {}) },
+    };
+  } catch {
+    return { advanced: { ...DEFAULT_UI_PROFILES.advanced }, basic: { ...DEFAULT_UI_PROFILES.basic } };
+  }
+}
+let uiMode = localStorage.getItem(UI_MODE_KEY) === 'basic' ? 'basic' : 'advanced';
+let uiProfiles = loadUiProfiles();
+function applyUiProfile() {
+  const v = uiProfiles[uiMode] ?? DEFAULT_UI_PROFILES.advanced;
+  const d = document.documentElement.dataset;
+  d.uiMode = uiMode;
+  d.uiSlotEq = v.showSlotEq ? '1' : '0';
+  d.uiBadges = v.showBadges ? '1' : '0';
+  d.uiExtras = v.showToolbarExtras ? '1' : '0';
+  d.uiUndo = v.showUndoHistory ? '1' : '0';
+  d.uiArt = v.showUnitArtwork ? '1' : '0';
+  const btn = $('#uiModeBtn');
+  if (btn) {
+    btn.textContent = uiMode === 'basic' ? 'Basic' : 'Advanced';
+    btn.classList.toggle('active', uiMode === 'basic');
+    btn.title = uiMode === 'basic'
+      ? 'Basic UI active — click to switch to Advanced UI'
+      : 'Advanced UI active — click to switch to streamlined Basic UI';
+  }
+}
+function saveUiProfiles() {
+  localStorage.setItem(UI_MODE_KEY, uiMode);
+  localStorage.setItem(UI_PROFILES_KEY, JSON.stringify(uiProfiles));
+  applyUiProfile();
+}
+function renderUiLayoutModal() {
+  const modeSeg = el('div', { class: 'seg', role: 'group', 'aria-label': 'Active UI profile' },
+    el('button', { type: 'button', class: uiMode === 'basic' ? 'active' : '', onclick: () => { uiMode = 'basic'; saveUiProfiles(); renderUiLayoutModal(); } }, 'Basic'),
+    el('button', { type: 'button', class: uiMode === 'advanced' ? 'active' : '', onclick: () => { uiMode = 'advanced'; saveUiProfiles(); renderUiLayoutModal(); } }, 'Advanced'));
+  const cur = uiProfiles[uiMode];
+  const rows = UI_VIS_ITEMS.map(([key, title, desc]) => {
+    const chk = el('input', { type: 'checkbox' });
+    chk.checked = !!cur[key];
+    chk.addEventListener('change', () => {
+      uiProfiles[uiMode][key] = chk.checked;
+      saveUiProfiles();
+    });
+    return el('label', { class: 'ui-vis-row' },
+      chk,
+      el('div', {}, el('div', { class: 'ui-vis-title' }, title), el('div', { class: 'ui-vis-desc' }, desc)));
+  });
+  $('#uiLayoutBody').replaceChildren(
+    el('div', { class: 'ui-vis-head' }, el('span', { class: 'label' }, 'Editing profile'), modeSeg),
+    el('div', { class: 'ui-vis-list' }, ...rows));
+}
+function closeUiLayoutModal() { $('#uiLayoutModal').hidden = true; }
+$('#uiModeBtn')?.addEventListener('click', () => {
+  uiMode = uiMode === 'basic' ? 'advanced' : 'basic';
+  saveUiProfiles();
+  toast2(`UI Layout: ${uiMode === 'basic' ? 'Basic' : 'Advanced'}`);
+});
+$('#uiLayoutBtn')?.addEventListener('click', () => { renderUiLayoutModal(); $('#uiLayoutModal').hidden = false; });
+$('#uiLayoutClose')?.addEventListener('click', closeUiLayoutModal);
+$('#uiLayoutDone')?.addEventListener('click', closeUiLayoutModal);
+$('#uiLayoutModal')?.addEventListener('click', (e) => { if (e.target === $('#uiLayoutModal')) closeUiLayoutModal(); });
+$('#uiLayoutReset')?.addEventListener('click', () => {
+  uiProfiles = { advanced: { ...DEFAULT_UI_PROFILES.advanced }, basic: { ...DEFAULT_UI_PROFILES.basic } };
+  saveUiProfiles();
+  renderUiLayoutModal();
+  toast2('Reset Basic & Advanced UI defaults');
+});
+applyUiProfile();
+
+// ---- Full-Screen Chromatic Tuner (Editor) -----------------------------------------------
+const tunerState = { on: false };
+function renderTuner() {
+  const t = tunerState;
+  const overlay = $('#tuner');
+  if (!overlay) return;
+  overlay.hidden = !t.on;
+  $('#tunerBtn')?.classList.toggle('playing', !!t.on);
+  if (!t.on) return;
+  const cents = typeof t.TunerCents === 'number' ? Math.round((t.TunerCents - 0.5) * 100) : null;
+  const playing = !!t.TunerString;
+  const inTune = playing && cents !== null && Math.abs(cents) <= 2;
+  $('#tunerNote').textContent = playing ? t.TunerString : '—';
+  $('#tunerNote').classList.toggle('in-tune', inTune);
+  $('#tunerNote').classList.toggle('idle', !playing);
+  $('#tunerNeedle').style.left = playing && cents !== null ? `${50 + cents}%` : '50%';
+  $('#tunerNeedle').classList.toggle('in-tune', inTune);
+  $('#tunerCents').textContent = playing ? `${cents > 0 ? '+' : ''}${cents} cents` : 'play a string';
+  $('#tunerRef').textContent = t.TunerRef ? `A = ${t.TunerRef} Hz` : '';
+}
+async function setTuner(on) {
+  tunerState.on = !!on;
+  renderTuner();
+  try { await post('/api/tuner', { on: !!on }); } catch (e) { toast(e.message); }
+}
+$('#tunerBtn')?.addEventListener('click', () => setTuner(!tunerState.on));
+$('#tunerClose')?.addEventListener('click', () => setTuner(false));
+
+// ---- Cross-Rig Block Clipboard (Copy / Paste / Duplicate + Context Menu) ---------------
+async function copySlotBlock(slotNum) {
+  try {
+    const res = await post('/api/block/copy', { slot: slotNum });
+    S.clipboard = res.clipboard;
+    toast2(`Copied ${res.clipboard?.name || 'block'} — press ⌘V to paste (works across rigs)`);
+    if (S.block) renderEditor();
+  } catch (e) { toast(e.message); }
+}
+async function pasteSlotBlock(slotNum, mode = 'replace') {
+  if (!S.clipboard) return toast('Copy a block first (⌘C)');
+  try {
+    const res = await post('/api/block/paste', { slot: slotNum, mode });
+    if (res.clipboard !== undefined) S.clipboard = res.clipboard;
+    S.browse = null;
+    S.selected = res.name;
+    toast2(`Pasted ${res.name} into slot ${res.slot}`);
+    await refresh();
+  } catch (e) { toast(e.message); }
+}
+async function duplicateSlotBlock(slotNum) {
+  try {
+    const res = await post('/api/block/duplicate', { slot: slotNum });
+    S.browse = null;
+    S.selected = res.name;
+    toast2(`Duplicated ${res.name} into slot ${res.slot}`);
+    await refresh();
+  } catch (e) { toast(e.message); }
+}
+function closeSlotCtxMenu() { const m = $('#slotCtxMenu'); if (m) m.hidden = true; }
+function openSlotCtxMenu(e, info) {
+  const menu = $('#slotCtxMenu');
+  if (!menu) return;
+  document.querySelectorAll('.preset-menu').forEach((m) => { m.hidden = true; });
+  $('#rigColorPop').hidden = true;
+  $('#historyPop').hidden = true;
+  const clip = S.clipboard;
+  const items = [];
+  if (info.empty) {
+    items.push(el('button', { onclick: () => { closeSlotCtxMenu(); openBrowser(info.slot); } }, `Add block to slot ${info.slot}…`));
+    if (clip) {
+      items.push(el('button', { onclick: () => { closeSlotCtxMenu(); pasteSlotBlock(info.slot, 'replace'); } }, `Paste “${clip.base}” here`));
+    }
+  } else {
+    items.push(
+      el('button', { onclick: () => { closeSlotCtxMenu(); setOn(info, !info.on); } }, info.on ? 'Bypass block' : 'Turn block on'),
+      el('div', { class: 'menu-sep' }),
+      el('button', { onclick: () => { closeSlotCtxMenu(); copySlotBlock(info.slot); } }, 'Copy block (⌘C)'),
+      el('button', { onclick: () => { closeSlotCtxMenu(); duplicateSlotBlock(info.slot); } }, 'Duplicate to next slot (⌘D)'),
+      clip ? el('button', { onclick: () => { closeSlotCtxMenu(); pasteSlotBlock(info.slot, 'replace'); } }, `Paste “${clip.base}” here`) : null,
+      clip ? el('button', { onclick: () => { closeSlotCtxMenu(); pasteSlotBlock(info.slot, 'after'); } }, `Paste “${clip.base}” after`) : null,
+      el('div', { class: 'menu-sep' }),
+      el('button', { onclick: () => { closeSlotCtxMenu(); openBrowser(info.slot); } }, 'Change model…'),
+      el('button', { class: 'danger', onclick: () => { closeSlotCtxMenu(); removeBlock(info); } }, 'Remove block'),
+    );
+  }
+  menu.replaceChildren(...items.filter(Boolean));
+  menu.hidden = false;
+  requestAnimationFrame(() => {
+    const mw = menu.offsetWidth || 210, mh = menu.offsetHeight || 180;
+    const left = Math.max(8, Math.min(e.clientX, window.innerWidth - mw - 8));
+    const top = Math.max(8, Math.min(e.clientY, window.innerHeight - mh - 8));
+    menu.style.position = 'fixed';
+    menu.style.left = `${left}px`;
+    menu.style.right = 'auto';
+    menu.style.top = `${top}px`;
+  });
+}
+
 function syncChainScrollHints() {
   const sc = $('#chainScroll'), wrap = $('#chainScrollWrap'), hint = $('#chainHint');
   if (!sc || !wrap) return;
@@ -320,6 +507,7 @@ function renderChain() {
     footswitch: S.fsMap,
     footswitchTip: S.fsTip,
     onSelect: select, onToggle: (s) => setOn(s, !s.on), onEmpty: (n) => openBrowser(n), onMove: moveBlock,
+    onContextMenu: openSlotCtxMenu,
   });
   renderRoutingButton();
   requestAnimationFrame(syncChainScrollHints);
@@ -353,7 +541,8 @@ $('#routingBtn').addEventListener('click', (e) => {
 });
 document.addEventListener('click', (e) => {
   if (!e.target.closest('.routing-wrap')) $('#routingMenu').hidden = true;
-  if (!e.target.closest('.preset-wrap')) document.querySelectorAll('.preset-menu').forEach((m) => { m.hidden = true; });
+  if (!e.target.closest('.preset-wrap')) document.querySelectorAll('.preset-menu:not(#slotCtxMenu)').forEach((m) => { m.hidden = true; });
+  if (!e.target.closest('#slotCtxMenu')) closeSlotCtxMenu();
   if (!e.target.closest('#rigColorBtn') && !e.target.closest('#rigColorPop')) $('#rigColorPop').hidden = true;
   if (!e.target.closest('#rigMenuBtn') && !e.target.closest('#rigMenu')) $('#rigMenu').hidden = true;
   if (!e.target.closest('#historyBtn') && !e.target.closest('#historyPop')) $('#historyPop').hidden = true;
@@ -432,6 +621,8 @@ function renderEditor() {
     el('div', { class: 'spacer' }),
     slot ? el('div', { class: 'ed-actions' },
       presetSel,
+      el('button', { class: 'ghost', title: 'Copy this block and its settings (⌘C — paste into any rig)', onclick: () => copySlotBlock(slot.slot) }, 'Copy'),
+      el('button', { class: 'ghost', title: 'Duplicate this block into the next empty slot (⌘D)', onclick: () => duplicateSlotBlock(slot.slot) }, 'Duplicate'),
       el('button', { class: 'ghost', title: 'Put a different model in this slot', onclick: () => openBrowser(slot.slot) }, 'Change model'),
       el('button', { class: 'ghost danger', title: 'Empty this slot', onclick: () => removeBlock(slot) }, 'Remove')) : '',
     el('button', { id: 'bypassBtn', class: 'bypass', onclick: () => {
@@ -464,10 +655,11 @@ function renderEditor() {
         el('div', { class: 'controls' }, ...g.controls.map(control)),
       );
     } else {
-      body.push(
-        el('div', { class: 'label group-title' }, g.title),
-        el('div', { class: 'controls' }, ...g.controls.map(control)),
-      );
+      const isSlotEq = g.title === 'Slot EQ & mix';
+      const titleEl = el('div', { class: 'label group-title' }, g.title);
+      const ctrlsEl = el('div', { class: 'controls' }, ...g.controls.map(control));
+      if (isSlotEq) body.push(el('div', { class: 'slot-eq-group' }, titleEl, ctrlsEl));
+      else body.push(titleEl, ctrlsEl);
     }
   }
   $('#editor').replaceChildren(head, ...body);
@@ -821,8 +1013,50 @@ function knob(c) {
   return wrap;
 }
 
+// ---- Favorites & Recent storage helpers (Model Browser & Unit File Browser) -------------
+function readLsJson(key, fallback) {
+  try { const v = JSON.parse(localStorage.getItem(key) || 'null'); return v ?? fallback; }
+  catch { return fallback; }
+}
+const writeLsJson = (key, val) => { try { localStorage.setItem(key, JSON.stringify(val)); } catch {} };
+
+const getFavModels = () => new Set(readLsJson('hrFavModels', []));
+const toggleFavModel = (name) => {
+  const s = getFavModels();
+  if (s.has(name)) s.delete(name); else s.add(name);
+  writeLsJson('hrFavModels', [...s]);
+  return s.has(name);
+};
+const getRecentModels = () => readLsJson('hrRecentModels', []);
+const recordRecentModel = (name) => {
+  const next = [name, ...getRecentModels().filter((x) => x !== name)].slice(0, 16);
+  writeLsJson('hrRecentModels', next);
+};
+
+const getFavFiles = (ft) => readLsJson('hrFavFiles', {})[String(ft)] ?? [];
+const isFavFile = (ft, fullPath) => getFavFiles(ft).some((x) => x.path === fullPath);
+const toggleFavFile = (ft, fullPath) => {
+  const all = readLsJson('hrFavFiles', {});
+  const key = String(ft);
+  const list = all[key] ?? [];
+  const exists = list.some((x) => x.path === fullPath);
+  all[key] = exists ? list.filter((x) => x.path !== fullPath) : [{ path: fullPath, name: fullPath.split('/').pop() || fullPath }, ...list];
+  writeLsJson('hrFavFiles', all);
+  return !exists;
+};
+const getRecentFiles = (ft) => readLsJson('hrRecentFiles', {})[String(ft)] ?? [];
+const recordRecentFile = (ft, fullPath) => {
+  if (!fullPath) return;
+  const all = readLsJson('hrRecentFiles', {});
+  const key = String(ft);
+  const list = all[key] ?? [];
+  const entry = { path: fullPath, name: fullPath.split('/').pop() || fullPath };
+  all[key] = [entry, ...list.filter((x) => x.path !== fullPath)].slice(0, 20);
+  writeLsJson('hrRecentFiles', all);
+};
+
 // ---- Block File Browser (NAM, Amp Clones, SuperClones, IRs, Reverbs) --------------------
-const fileBrowser = { blockPath: null, ctrl: null, dir: '', listing: null };
+const fileBrowser = { blockPath: null, ctrl: null, dir: '', listing: null, tab: 'browse' };
 
 function closeFileBrowser() { $('#fileModal').hidden = true; }
 $('#fileModalClose').addEventListener('click', closeFileBrowser);
@@ -834,6 +1068,7 @@ $('#fileClearBtn').addEventListener('click', () => pickBlockFile(''));
 async function openFileBrowser(blockPath, ctrl) {
   fileBrowser.blockPath = blockPath;
   fileBrowser.ctrl = ctrl;
+  fileBrowser.tab = 'browse';
   const startDir = ctrl.fullPath && ctrl.fullPath.includes('/')
     ? ctrl.fullPath.slice(0, ctrl.fullPath.lastIndexOf('/'))
     : (ctrl.startPath || '');
@@ -865,6 +1100,7 @@ async function pickBlockFile(filePath) {
   const { blockPath, ctrl } = fileBrowser;
   try {
     const res = await post('/api/block/file', { path: blockPath, key: ctrl.key, filePath });
+    if (res.filePath) recordRecentFile(ctrl.fileType, res.filePath);
     S.controls.get(ctrl.key)?.(res.filePath);
     closeFileBrowser();
     toast2(res.value ? `Loaded ${res.value}` : `Cleared ${ctrl.label}`);
@@ -874,39 +1110,87 @@ async function pickBlockFile(filePath) {
 }
 
 function renderFileBrowser() {
-  const parts = fileBrowser.dir.split('/').filter(Boolean);
-  $('#fileBreadcrumbs').replaceChildren(...parts.flatMap((part, i) => {
-    const target = parts.slice(0, i + 1).join('/');
-    const btn = el('button', {
-      class: `crumb ${i === parts.length - 1 ? 'current' : ''}`,
-      onclick: () => loadFileDir(target),
-    }, part);
-    return i === 0 ? [btn] : [el('span', { class: 'crumb-sep' }, '/'), btn];
-  }));
+  const ft = fileBrowser.ctrl?.fileType ?? 0;
+  const favs = getFavFiles(ft);
+  const recents = getRecentFiles(ft);
+  const tab = fileBrowser.tab;
+  $('#fileTabs')?.replaceChildren(
+    el('button', { type: 'button', class: tab === 'browse' ? 'active' : '', onclick: () => { fileBrowser.tab = 'browse'; renderFileBrowser(); } }, 'Browse'),
+    el('button', { type: 'button', class: tab === 'favorites' ? 'active' : '', onclick: () => { fileBrowser.tab = 'favorites'; renderFileBrowser(); } }, `★ Favorites (${favs.length})`),
+    el('button', { type: 'button', class: tab === 'recent' ? 'active' : '', onclick: () => { fileBrowser.tab = 'recent'; renderFileBrowser(); } }, `Recent (${recents.length})`),
+  );
+
+  const crumbsEl = $('#fileBreadcrumbs');
+  crumbsEl.hidden = tab !== 'browse';
+  if (tab === 'browse') {
+    const parts = fileBrowser.dir.split('/').filter(Boolean);
+    crumbsEl.replaceChildren(...parts.flatMap((part, i) => {
+      const target = parts.slice(0, i + 1).join('/');
+      const btn = el('button', {
+        class: `crumb ${i === parts.length - 1 ? 'current' : ''}`,
+        onclick: () => loadFileDir(target),
+      }, part);
+      return i === 0 ? [btn] : [el('span', { class: 'crumb-sep' }, '/'), btn];
+    }));
+  }
+
+  const q = $('#fileFilter').value.trim().toLowerCase();
+  const curFull = fileBrowser.ctrl?.fullPath ?? '';
+  const mkFileRow = (full, displayName, showSubdir = false) => {
+    const active = full === curFull;
+    const starred = isFavFile(ft, full);
+    const subDir = showSubdir && full.includes('/') ? full.slice(0, full.lastIndexOf('/')) : '';
+    const starBtn = el('button', {
+      type: 'button',
+      class: `fav-star ${starred ? 'on' : ''}`,
+      title: starred ? 'Remove from Favorites' : 'Add to Favorites',
+      'aria-label': starred ? 'Remove from Favorites' : 'Add to Favorites',
+      onclick: (e) => { e.stopPropagation(); toggleFavFile(ft, full); renderFileBrowser(); },
+    }, starred ? '★' : '☆');
+    return el('div', { class: `file-row-wrap ${active ? 'current' : ''}` },
+      el('button', {
+        type: 'button',
+        class: `file-row ${active ? 'current' : ''}`,
+        title: full,
+        onclick: () => pickBlockFile(full),
+      },
+        el('span', { class: 'f-ic' }, active ? '●' : '·'),
+        el('span', { class: 'file-row-main' },
+          el('span', { class: 'file-row-title' }, displayName),
+          subDir ? el('span', { class: 'file-row-sub' }, subDir) : null),
+        active ? el('span', { class: 'in-slot' }, 'loaded') : null),
+      starBtn);
+  };
+
+  if (tab === 'favorites') {
+    const list = favs.filter((f) => !q || f.name.toLowerCase().includes(q) || f.path.toLowerCase().includes(q));
+    $('#fileList').replaceChildren(...(list.length
+      ? list.map((f) => mkFileRow(f.path, f.name, true))
+      : [el('div', { class: 'placeholder' }, q ? 'No matching favorites.' : 'No favorite files yet — click ☆ on any file in Browse to star it.')]));
+    return;
+  }
+  if (tab === 'recent') {
+    const list = recents.filter((f) => !q || f.name.toLowerCase().includes(q) || f.path.toLowerCase().includes(q));
+    $('#fileList').replaceChildren(...(list.length
+      ? list.map((f) => mkFileRow(f.path, f.name, true))
+      : [el('div', { class: 'placeholder' }, q ? 'No matching recent files.' : 'No recently loaded files yet.')]));
+    return;
+  }
 
   if (!fileBrowser.listing) {
     $('#fileList').replaceChildren(el('div', { class: 'placeholder' }, 'Loading…'));
     return;
   }
-  const q = $('#fileFilter').value.trim().toLowerCase();
   const { folders, files } = fileBrowser.listing;
   const fFolders = folders.filter((f) => !q || f.toLowerCase().includes(q));
   const fFiles = files.filter((f) => !q || f.toLowerCase().includes(q));
-  const curFull = fileBrowser.ctrl?.fullPath ?? '';
 
   const rows = [
     ...fFolders.map((name) => el('button', {
       class: 'file-row folder',
       onclick: () => { $('#fileFilter').value = ''; loadFileDir(`${fileBrowser.dir}/${name}`); },
     }, el('span', { class: 'f-ic' }, '▸'), el('span', {}, name), el('span', { class: 'hint' }, 'Folder'))),
-    ...fFiles.map((name) => {
-      const full = `${fileBrowser.dir}/${name}`;
-      const active = full === curFull;
-      return el('button', {
-        class: `file-row ${active ? 'current' : ''}`,
-        onclick: () => pickBlockFile(full),
-      }, el('span', { class: 'f-ic' }, active ? '●' : '·'), el('span', {}, name), active ? el('span', { class: 'in-slot' }, 'loaded') : null);
-    }),
+    ...fFiles.map((name) => mkFileRow(`${fileBrowser.dir}/${name}`, name, false)),
   ];
   $('#fileList').replaceChildren(...(rows.length ? rows : [el('div', { class: 'placeholder' }, q ? 'No matching files or folders.' : 'Empty folder.')]));
 }
@@ -927,7 +1211,7 @@ async function openBrowser(slot) {
   $('#assignBtn').classList.remove('playing');
   $('#settingsBtn').classList.remove('playing');
   const current = S.state.chain.find((s) => s.slot === slot && s.path) ?? null;
-  S.browse = { slot, current, models: null, category: null, model: null, presets: null, q: '' };
+  S.browse = { slot, current, models: null, category: null, model: null, presets: null, q: '', filter: 'all' };
   S.selected = current?.name ?? null;
   renderChain();
   renderBrowser();
@@ -989,6 +1273,7 @@ async function place(model, preset) {
   const b = S.browse;
   try {
     const res = await post('/api/slot', { slot: b.slot, model, preset });
+    recordRecentModel(model);
     S.browse = null;
     S.selected = res.name;
     toast2(`${res.name} added to slot ${b.slot}`);
@@ -1012,10 +1297,34 @@ function renderBrowser() {
   const search = el('input', { type: 'search', placeholder: 'Search all models', autocomplete: 'off' });
   search.value = b.q;
   search.addEventListener('input', () => { b.q = search.value; renderLists(); });
+
+  const filterSeg = el('div', { class: 'seg browser-filter', role: 'tablist', 'aria-label': 'Filter models' });
+  const paintFilterTabs = () => {
+    const favCount = getFavModels().size;
+    const recCount = getRecentModels().length;
+    filterSeg.replaceChildren(
+      el('button', { type: 'button', class: b.filter === 'all' ? 'active' : '', onclick: () => { b.filter = 'all'; paintFilterTabs(); renderLists(); } }, 'All'),
+      el('button', { type: 'button', class: b.filter === 'favorites' ? 'active' : '', onclick: () => { b.filter = 'favorites'; paintFilterTabs(); renderLists(); } }, `★ Favorites${favCount ? ` (${favCount})` : ''}`),
+      el('button', { type: 'button', class: b.filter === 'recent' ? 'active' : '', onclick: () => { b.filter = 'recent'; paintFilterTabs(); renderLists(); } }, `Recent${recCount ? ` (${recCount})` : ''}`),
+    );
+  };
+  paintFilterTabs();
+
+  const pasteBtn = S.clipboard
+    ? el('button', {
+        class: 'ghost',
+        title: `Paste copied ${S.clipboard.name} into slot ${b.slot} (⌘V)`,
+        onclick: () => pasteSlotBlock(b.slot, 'replace'),
+      }, `Paste ${S.clipboard.base}`)
+    : null;
+
   const head = el('div', { class: 'browser-head' },
     el('div', {}, el('h2', {}, b.current ? `Replace ${b.current.name}` : 'Add a block'),
       el('div', { class: 'sub' }, `Slot ${b.slot}${pathOf} · choose a model, then a preset to start from`)),
-    el('div', { class: 'spacer' }), search,
+    el('div', { class: 'spacer' }),
+    filterSeg,
+    search,
+    pasteBtn,
     el('button', { class: 'ghost', onclick: closeBrowser }, 'Cancel'));
   const cols = el('div', { class: 'browser' });
   $('#editor').replaceChildren(head, cols);
@@ -1026,6 +1335,10 @@ function renderBrowser() {
     if (!b.models) return cols.replaceChildren(el('div', { class: 'col' }, el('div', { class: 'placeholder' }, b.error ?? 'Loading models…')));
     const cats = b.models.categories;
     const inSlot = b.current?.name.replace(/ 2$/, '');
+    const favSet = getFavModels();
+    const recList = getRecentModels();
+    const allModels = cats.flatMap((c) => c.blocks.map((m) => ({ m, cat: c.name })));
+
     const item = (cls, iconCat, label, extra, onclick, disabled) => {
       const btn = el('button', { class: `item ${cls}`, onclick });
       btn.style.setProperty('--cat', catInfo(iconCat)[1]);
@@ -1033,20 +1346,47 @@ function renderBrowser() {
       if (disabled) { btn.disabled = true; btn.title = 'The unit can’t add this model to this slot: it’s already in the rig twice, or there isn’t enough DSP'; }
       return btn;
     };
-    const modelItem = (m, cat) => item(m.name === b.model ? 'current' : '', cat, m.display,
-      m.name === inSlot ? '<span class="in-slot">in this slot</span>' : !m.enabled ? '<span class="hint">unavailable</span>' : '',
-      () => pickModel(m.name), !m.enabled && m.name !== inSlot);
+    const modelRow = (m, cat) => {
+      const starred = favSet.has(m.name);
+      const disabled = !m.enabled && m.name !== inSlot;
+      const btn = item(m.name === b.model ? 'current' : '', cat, m.display,
+        m.name === inSlot ? '<span class="in-slot">in this slot</span>' : !m.enabled ? '<span class="hint">unavailable</span>' : '',
+        () => pickModel(m.name), disabled);
+      const star = el('button', {
+        type: 'button',
+        class: `fav-star ${starred ? 'on' : ''}`,
+        title: starred ? `Remove ${m.display} from Favorites` : `Add ${m.display} to Favorites`,
+        'aria-label': starred ? 'Remove from Favorites' : 'Add to Favorites',
+        onclick: (e) => { e.stopPropagation(); toggleFavModel(m.name); paintFilterTabs(); renderLists(); },
+      }, starred ? '★' : '☆');
+      return el('div', { class: `model-row-wrap ${m.name === b.model ? 'current' : ''}` }, btn, star);
+    };
 
     const catCol = el('div', { class: 'col' }, el('div', { class: 'col-title' }, 'Category'),
-      ...cats.map((c) => item(c.name === b.category && !b.q ? 'current' : '', c.name, c.display, '',
-        () => { b.category = c.name; b.q = ''; renderBrowser(); })));
+      ...cats.map((c) => item(c.name === b.category && !b.q && b.filter === 'all' ? 'current' : '', c.name, c.display, '',
+        () => { b.category = c.name; b.filter = 'all'; b.q = ''; paintFilterTabs(); renderBrowser(); })));
 
     const q = b.q.trim().toLowerCase();
-    const list = q
-      ? cats.flatMap((c) => c.blocks.filter((m) => m.display.toLowerCase().includes(q) || m.name.toLowerCase().includes(q)).map((m) => modelItem(m, c.name)))
-      : (cats.find((c) => c.name === b.category)?.blocks ?? []).map((m) => modelItem(m, b.category));
-    const modelCol = el('div', { class: 'col' }, el('div', { class: 'col-title' }, q ? `Results (${list.length})` : 'Model'),
-      ...(list.length ? list : [el('div', { class: 'placeholder' }, 'No models match.')]));
+    let entries;
+    if (b.filter === 'favorites') {
+      entries = allModels.filter(({ m }) => favSet.has(m.name) && (!q || m.display.toLowerCase().includes(q) || m.name.toLowerCase().includes(q)));
+    } else if (b.filter === 'recent') {
+      const byName = new Map(allModels.map((x) => [x.m.name, x]));
+      entries = recList.map((n) => byName.get(n)).filter(Boolean)
+        .filter(({ m }) => !q || m.display.toLowerCase().includes(q) || m.name.toLowerCase().includes(q));
+    } else if (q) {
+      entries = allModels.filter(({ m }) => m.display.toLowerCase().includes(q) || m.name.toLowerCase().includes(q));
+    } else {
+      entries = (cats.find((c) => c.name === b.category)?.blocks ?? []).map((m) => ({ m, cat: b.category }));
+    }
+    const list = entries.map(({ m, cat }) => modelRow(m, cat));
+    const colHeading = b.filter === 'favorites' ? `★ Favorites (${list.length})`
+      : b.filter === 'recent' ? `Recent (${list.length})`
+      : q ? `Results (${list.length})` : 'Model';
+    const emptyMsg = b.filter === 'favorites' ? 'No favorite models yet — click ☆ on any model to star it.'
+      : b.filter === 'recent' ? 'No recently added models yet.' : 'No models match.';
+    const modelCol = el('div', { class: 'col' }, el('div', { class: 'col-title' }, colHeading),
+      ...(list.length ? list : [el('div', { class: 'placeholder' }, emptyMsg)]));
 
     const presetCol = el('div', { class: 'col' }, el('div', { class: 'col-title' }, b.model ? `Start from · ${b.model}` : 'Preset'));
     if (!b.model) presetCol.append(el('div', { class: 'placeholder' }, 'Choose a model.'));
@@ -1374,8 +1714,11 @@ $('#setlistSelect').addEventListener('change', (e) => {
 });
 document.addEventListener('keydown', (e) => {
   if (!$('#fileModal').hidden) { if (e.key === 'Escape') closeFileBrowser(); return; }
+  if (!$('#uiLayoutModal').hidden) { if (e.key === 'Escape') closeUiLayoutModal(); return; }
   if (!$('#modal').hidden) return;
   if (e.key === 'Escape') {
+    if (tunerState.on) { setTuner(false); return; }
+    if (!$('#slotCtxMenu').hidden) { closeSlotCtxMenu(); return; }
     if (settingsCtrl.isOpen && $('#drawer').hidden) {
       settingsCtrl.close(); $('#settingsBtn').classList.remove('playing');
       $('#editor').replaceChildren(el('div', { class: 'empty' }, 'Select a block in the chain to edit it.'));
@@ -1400,10 +1743,38 @@ document.addEventListener('keydown', (e) => {
     return closeDrawer();
   }
   if (e.target.matches('input, select, textarea')) return;
+  const selSlot = S.block ? S.state?.chain?.find((s) => s.path === S.block.path) : null;
   if ((e.metaKey || e.ctrlKey) && !e.altKey) {
     const k = e.key.toLowerCase();
     if (k === 'z') { e.preventDefault(); if (e.shiftKey) doRedo(); else doUndo(); return; }
     if (k === 'y' && !e.shiftKey) { e.preventDefault(); doRedo(); return; }
+    if (k === 'c' && !e.shiftKey && selSlot && (window.getSelection()?.isCollapsed !== false)) {
+      e.preventDefault(); copySlotBlock(selSlot.slot); return;
+    }
+    if (k === 'v' && S.clipboard) {
+      e.preventDefault();
+      if (S.browse && !e.shiftKey) pasteSlotBlock(S.browse.slot, 'replace');
+      else pasteSlotBlock(selSlot?.slot ?? null, 'after');
+      return;
+    }
+    if (k === 'd' && !e.shiftKey && selSlot) {
+      e.preventDefault(); duplicateSlotBlock(selSlot.slot); return;
+    }
+    return;
+  }
+  if (e.altKey) return;
+  if (e.key === 't' || e.key === 'T') { e.preventDefault(); setTuner(!tunerState.on); return; }
+  if (e.key === '[' || e.key === ']') {
+    const filled = (S.state?.chain ?? []).filter((s) => s.path);
+    if (!filled.length) return;
+    e.preventDefault();
+    const idx = filled.findIndex((s) => s.name === S.selected);
+    const next = idx < 0 ? (e.key === ']' ? 0 : filled.length - 1) : (idx + (e.key === ']' ? 1 : -1) + filled.length) % filled.length;
+    select(filled[next].name);
+    return;
+  }
+  if (e.key === ' ' && selSlot && !e.target.closest('button, a')) {
+    e.preventDefault(); setOn(selSlot, !selSlot.on); return;
   }
   if (e.key === 'ArrowLeft') step(-1);
   if (e.key === 'ArrowRight') step(1);
@@ -1518,6 +1889,13 @@ function onChange({ path, prop, value }) {
   if (prop === 'DoubleMode' && S.block?.path === path && !editedRecently(path, 'DoubleMode')) {
     return reselectSoon();
   }
+  if (path === '/Evil/Engine/AudioCtrl/Input' && prop === 'TunerOn') {
+    tunerState.on = !!value;
+    if (value) fetch('/api/tuner').then((r) => r.json()).then((t) => { Object.assign(tunerState, t); renderTuner(); }).catch(() => {});
+    renderTuner();
+    return;
+  }
+  if (path === '/Evil/Engine/FFTCtrl') { tunerState[prop] = value; renderTuner(); return; }
   if (path === '/Evil/Engine/Tempo' && prop === 'Tempo') {
     S.state.tempo.real = 30 + 210 * value; // Tempo range is 30-240 BPM, linear
     tempoPanel.syncBpm(S.state.tempo.real);
@@ -1679,6 +2057,8 @@ function connect() {
   es.onerror = () => { $('#conn').className = 'conn off'; $('#connText').textContent = 'Bridge offline'; };
 }
 
+fetch('/api/tuner').then((r) => r.json()).then((t) => { Object.assign(tunerState, t); renderTuner(); }).catch(() => {});
+fetch('/api/block/clipboard').then((r) => r.json()).then((d) => { S.clipboard = d.clipboard ?? null; }).catch(() => {});
 refresh();
 loadRigs();
 connect();

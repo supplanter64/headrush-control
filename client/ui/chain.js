@@ -209,6 +209,7 @@ export function renderChain(root, opts) {
       b.setAttribute('aria-label', `Add a block to slot ${n.slot}`);
       b.innerHTML = '<span class="dot"></span><span class="plus">+</span>';
       b.addEventListener('click', () => opts.onEmpty?.(n.slot));
+      if (opts.onContextMenu) b.addEventListener('contextmenu', (e) => { e.preventDefault(); opts.onContextMenu(e, { slot: n.slot, empty: true }); });
       b.dataset.slot = n.slot;
       slotEls.set(n.slot, b);
       els.push(b);
@@ -231,6 +232,7 @@ export function renderChain(root, opts) {
     box.querySelector('.pwr').addEventListener('click', (e) => { e.stopPropagation(); opts.onToggle(s); });
     box.addEventListener('click', () => { if (!dragJustEnded) opts.onSelect(s.name); });
     box.addEventListener('dblclick', (e) => { e.preventDefault(); opts.onToggle(s); });
+    if (opts.onContextMenu) box.addEventListener('contextmenu', (e) => { e.preventDefault(); opts.onContextMenu(e, s); });
     box.dataset.slot = n.slot;
     slotEls.set(n.slot, box);
     if (opts.onMove) box.addEventListener('pointerdown', (e) => startDrag(e, s, box));

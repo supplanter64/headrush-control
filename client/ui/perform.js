@@ -108,6 +108,7 @@ async function loadState() {
     if (typeof s.tempo?.real === 'number') {
       S.tempo = s.tempo.real;
       $('#tempo').textContent = `${S.tempo.toFixed(1)} BPM`;
+      $('#tempoLed')?.style.setProperty('--beat-ms', `${(60000 / Math.max(30, Math.min(240, S.tempo || 120))).toFixed(1)}ms`);
       tempoPanel.syncBpm(S.tempo);
     }
     const swBlock = (s.chain ?? []).find((b) => b.doubling && b.doubleMode) ?? null;
@@ -279,6 +280,7 @@ function onChange({ path, prop, value }) {
   if (path === '/Evil/Engine/Tempo' && prop === 'Tempo') {
     S.tempo = 30 + 210 * value;
     $('#tempo').textContent = `${S.tempo.toFixed(1)} BPM`;
+    $('#tempoLed')?.style.setProperty('--beat-ms', `${(60000 / Math.max(30, Math.min(240, S.tempo || 120))).toFixed(1)}ms`);
     tempoPanel.syncBpm(S.tempo);
     return;
   }
@@ -330,6 +332,7 @@ initPerformControls({
     if (id === 'prevRig') step(-1);
     else if (id === 'nextRig') step(1);
     else if (id === 'tuner') setTuner(!S.tuner.on);
+    else if (id === 'tapTempo') tempoPanel.tap();
     else if (id === 'toggleDual' && S.dual.block) {
       const next = S.dual.activeSide === 1 ? 0 : 1;
       setDualSide(next);

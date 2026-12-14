@@ -1040,3 +1040,93 @@ html[data-controls="sliders"] .toggle button { background: var(--panel); }
   #connText { display: none; }
   .conn { padding: 8px 10px; }
 }
+
+/* ---- Pulsing Beat LED on Tempo buttons ---- */
+.tempo-led {
+  display: inline-block; width: 7px; height: 7px; border-radius: 50%; flex: none;
+  background: var(--accent); opacity: .35;
+  animation: tempoPulse var(--beat-ms, 500ms) ease-out infinite;
+}
+@keyframes tempoPulse {
+  0% { opacity: 1; box-shadow: 0 0 8px var(--accent); transform: scale(1.15); }
+  45% { opacity: .28; box-shadow: none; transform: scale(1); }
+  100% { opacity: .28; box-shadow: none; transform: scale(1); }
+}
+
+/* ---- Shared Full-Screen Chromatic Tuner (Editor & Perform) ---- */
+.tuner {
+  position: fixed; inset: 0; background: var(--bg); z-index: 40;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px;
+}
+.tuner[hidden] { display: none; }
+.tuner-note { font-size: clamp(90px, 22vw, 240px); font-weight: 700; line-height: 1; }
+.tuner-note.in-tune { color: var(--accent); }
+.tuner-note.idle { color: var(--line); }
+.tuner-meter { position: relative; width: min(640px, 86vw); height: 14px; border-radius: 7px; background: var(--panel-2); }
+.tuner-center { position: absolute; left: 50%; top: -10px; bottom: -10px; width: 2px; background: var(--muted); transform: translateX(-1px); }
+.tuner-needle { position: absolute; top: -12px; bottom: -12px; width: 6px; border-radius: 3px; background: var(--warn); left: 50%; transform: translateX(-3px); transition: left .08s linear; }
+.tuner-needle.in-tune { background: var(--accent); box-shadow: 0 0 12px var(--accent); }
+.tuner-cents { color: var(--muted); font-size: 18px; font-variant-numeric: tabular-nums; }
+.tuner-ref { color: var(--muted); font-size: 13px; }
+.tuner-close {
+  margin-top: 16px; border: 1px solid var(--btn-line); background: var(--btn); color: var(--text);
+  border-radius: 10px; padding: 14px 28px; font-size: 17px; cursor: pointer;
+}
+.tuner-close:hover { background: var(--btn-hover); }
+
+/* ---- Basic / Advanced UI Visibility Profiles ---- */
+.ui-mode-wrap { display: inline-flex; align-items: center; gap: 4px; }
+.ui-layout-btn { padding: 5px 8px; }
+.ui-layout-box { width: min(440px, 94vw); }
+.ui-layout-body { display: flex; flex-direction: column; gap: 12px; margin: 10px 0 4px; }
+.ui-vis-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.ui-vis-list { display: flex; flex-direction: column; gap: 8px; }
+.ui-vis-row {
+  display: flex; align-items: flex-start; gap: 10px; padding: 9px 11px; border-radius: 9px;
+  background: var(--panel-2); border: 1px solid var(--line); cursor: pointer;
+}
+.ui-vis-row:hover { border-color: var(--btn-line); }
+.ui-vis-row input[type=checkbox] {
+  width: 16px; height: 16px; flex: none; padding: 0; margin: 2px 0 0; accent-color: var(--accent);
+}
+.ui-vis-title { font-size: 13px; font-weight: 600; color: var(--text); }
+.ui-vis-desc { font-size: 11px; color: var(--muted); margin-top: 2px; line-height: 1.35; }
+
+html[data-ui-slot-eq="0"] .slot-eq-group { display: none; }
+html[data-ui-badges="0"] .node.block .fs-badge,
+html[data-ui-badges="0"] .node.block .dbl { display: none; }
+html[data-ui-extras="0"] .ui-extra { display: none; }
+html[data-ui-undo="0"] .undo-group { display: none; }
+html[data-ui-art="0"] .art-toggle { display: none; }
+
+/* ---- Favorites & Recent in Model Browser and Unit File Browser ---- */
+.browser-filter { flex: none; }
+.model-row-wrap, .file-row-wrap {
+  display: flex; align-items: center; gap: 4px; border-radius: 7px;
+}
+.model-row-wrap .item, .file-row-wrap .file-row { flex: 1; min-width: 0; }
+.file-row-main { display: flex; flex-direction: column; min-width: 0; flex: 1; text-align: left; }
+.file-row-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.file-row-sub { font-size: 10px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fav-star {
+  flex: none; width: 28px; height: 28px; border-radius: 6px; border: 1px solid transparent;
+  background: transparent; color: var(--muted); font-size: 14px; line-height: 1; cursor: pointer;
+  display: grid; place-items: center; padding: 0;
+}
+.fav-star:hover { background: var(--btn); color: var(--warn); }
+.fav-star.on { color: var(--warn); }
+.file-tabs { align-self: flex-start; margin-bottom: 8px; }
+
+/* ---- Global EQ Venue Presets bar ---- */
+.eq-preset-bar {
+  display: flex; align-items: center; gap: 6px; margin: 8px 0 6px;
+}
+.eq-preset-sel, .eq-preset-inp {
+  flex: 1; min-width: 0; background: var(--panel-2); color: var(--text);
+  border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; font-size: 12px;
+}
+.eq-preset-bar .chip.danger { color: var(--danger); }
+.eq-preset-bar .chip[disabled] { opacity: .4; cursor: default; }
+
+/* ---- Slot Context Menu ---- */
+.slot-ctx-menu { z-index: 35; min-width: 210px; }

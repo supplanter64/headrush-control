@@ -15,7 +15,7 @@ body.perform {
 .topbar .setlist { color: var(--muted); font-size: 13px; text-transform: uppercase; letter-spacing: .08em; }
 .topbar .spacer { flex: 1; }
 .tempo-sm { font-variant-numeric: tabular-nums; font-size: 14px; color: var(--text); }
-.tempo-btn { border: 1px solid var(--btn-line); background: var(--btn); border-radius: 8px; padding: 7px 11px; color: var(--text); cursor: pointer; }
+.tempo-btn { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--btn-line); background: var(--btn); border-radius: 8px; padding: 7px 11px; color: var(--text); cursor: pointer; }
 .tuner-btn { border: 1px solid var(--btn-line); background: var(--btn); color: var(--text); border-radius: 8px; padding: 7px 14px; font-size: 13px; cursor: pointer; }
 
 /* ---- Rig ---- */

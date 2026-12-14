@@ -527,6 +527,7 @@ export function initTempoPanel({ button, getBpm, toast }) {
 
   registerPopover(pop, button, () => { taps = []; render(); });
   return {
+    tap: onTap,
     syncBpm(bpm) {
       if (!pop.hidden && bpmInput && document.activeElement !== bpmInput && Number.isFinite(bpm)) {
         bpmInput.value = bpm.toFixed(1);
@@ -782,6 +783,9 @@ export function initGlobalEqPanel({ button, toast }) {
   let reloadTimer = null;
   let interacting = false;
   let pendingRender = false;
+  let selectedPresetId = '';
+  let savingPreset = false;
+  let presetDraft = '';
   pop.addEventListener('pointerdown', (e) => { if (e.target.closest('input, select')) interacting = true; });
   const endEqInteract = () => {
     if (!interacting) return;
@@ -861,6 +865,97 @@ export function initGlobalEqPanel({ button, toast }) {
         slider('Q', b.q));
     }));
 
+    const presets = data.presets ?? [];
+    if (selectedPresetId && !presets.some((p) => p.id === selectedPresetId)) selectedPresetId = '';
+    const presetSel = el('select', {
+      class: 'eq-preset-sel',
+      'aria-label': 'Global EQ venue preset',
+      onchange: async () => {
+        const id = presetSel.value;
+        selectedPresetId = id;
+        if (!id) { render(); return; }
+        try {
+          const res = await post('/api/globaleq/presets/load', { id });
+          data = res;
+          updateBtn();
+          toast?.(`Loaded Global EQ preset “${res.loadedPreset}”`, true);
+          render();
+        } catch (e) { toast?.(e.message); }
+      },
+    },
+      el('option', { value: '' }, presets.length ? 'Venue presets…' : 'No saved venue presets'),
+      ...presets.map((p) => {
+        const opt = el('option', { value: p.id }, p.name);
+        if (p.id === selectedPresetId) opt.selected = true;
+        return opt;
+      }));
+
+    let presetBar;
+    if (savingPreset) {
+      const inp = el('input', {
+        type: 'text',
+        class: 'eq-preset-inp',
+        placeholder: 'Venue name (e.g. Church FOH, FRFR)…',
+        value: presetDraft,
+        maxlength: '64',
+        autocomplete: 'off',
+      });
+      inp.addEventListener('input', () => { presetDraft = inp.value; });
+      const commitSave = async () => {
+        const name = inp.value.trim();
+        if (!name) return;
+        try {
+          const res = await post('/api/globaleq/presets/save', { name });
+          data.presets = res.presets;
+          selectedPresetId = res.preset.id;
+          savingPreset = false;
+          presetDraft = '';
+          toast?.(`Saved Global EQ preset “${res.preset.name}”`, true);
+          render();
+        } catch (e) { toast?.(e.message); }
+      };
+      inp.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') commitSave();
+        else if (e.key === 'Escape') { savingPreset = false; render(); }
+      });
+      presetBar = el('div', { class: 'eq-preset-bar' },
+        inp,
+        el('button', { type: 'button', class: 'primary', onclick: commitSave }, 'Save'),
+        el('button', { type: 'button', class: 'chip', onclick: () => { savingPreset = false; render(); } }, 'Cancel'));
+      setTimeout(() => inp.focus(), 0);
+    } else {
+      const delBtn = el('button', {
+        type: 'button',
+        class: 'chip danger',
+        disabled: selectedPresetId ? undefined : '',
+        title: selectedPresetId ? 'Delete selected venue preset' : 'Select a saved venue preset to delete',
+        onclick: async () => {
+          if (!selectedPresetId) return;
+          try {
+            const res = await post('/api/globaleq/presets/delete', { id: selectedPresetId });
+            data.presets = res.presets;
+            selectedPresetId = '';
+            toast?.('Deleted Global EQ preset', true);
+            render();
+          } catch (e) { toast?.(e.message); }
+        },
+      }, 'Del');
+      presetBar = el('div', { class: 'eq-preset-bar' },
+        presetSel,
+        el('button', {
+          type: 'button',
+          class: 'chip',
+          title: 'Save current Main & Amp Global EQ as a reusable venue preset',
+          onclick: () => {
+            const cur = presets.find((p) => p.id === selectedPresetId);
+            presetDraft = cur?.name ?? '';
+            savingPreset = true;
+            render();
+          },
+        }, 'Save…'),
+        delBtn);
+    }
+
     pop.replaceChildren(
       el('div', { class: 'pop-head' },
         el('div', { class: 'seg' },
@@ -869,6 +964,7 @@ export function initGlobalEqPanel({ button, toast }) {
         el('div', { class: 'chip-row' },
           el('button', { class: `chip ${eq.on ? 'active' : ''}`, onclick: () => send({ props: { On: !eq.on } }) }, eq.on ? 'On' : 'Off'),
           el('button', { class: 'chip', title: 'Reset bands to flat', onclick: () => send({ reset: true }) }, 'Reset'))),
+      presetBar,
       curveWrap,
       el('label', { class: 'sl-row' }, el('span', { class: 'label' }, 'Master'), masterInp, masterOut),
       bands);

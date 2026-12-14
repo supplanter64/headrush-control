@@ -19,6 +19,8 @@ let activePort = PORT;
 let activeBind = BIND;
 const UI_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'ui');
 const DOCS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'docs');
+const DATA_DIR = process.env.HR_DATA_DIR || path.join(os.homedir(), '.config', 'headrush-control');
+const EQ_PRESETS_FILE = path.join(DATA_DIR, 'global-eq-presets.json');
 const hr = new HeadRush({ host: process.env.HR_HOST || undefined });
 const unitLabel = () => (hr.host ? (hr.hostName && hr.hostName !== hr.host ? `${hr.hostName} (${hr.host})` : hr.host) : null);
 
@@ -1362,6 +1364,116 @@ async function moveBlock(from, to) {
   return { ok: true, moves: Object.fromEntries(changed.map(([i, v]) => [i + 1, v ? cat.types[v] : null])) };
 }
 
+// ---- Cross-rig Block Clipboard (Copy / Paste / Duplicate) -------------------------------
+let blockClipboard = null;
+const clipboardSummary = () => (blockClipboard
+  ? { name: blockClipboard.name, base: blockClipboard.base, category: blockClipboard.category, doubling: blockClipboard.doubling }
+  : null);
+
+async function captureSlotBlock(slot) {
+  checkSlot(slot);
+  const [ch, cat] = await Promise.all([hr.get(CHAIN), modelCatalog()]);
+  const typeIdx = ch[`ModuleType${slot}`] ?? 0;
+  if (!typeIdx) throw Object.assign(new Error(`slot ${slot} is empty`), { status: 400 });
+  const name = cat.types[typeIdx];
+  if (!name) throw Object.assign(new Error(`unknown block in slot ${slot}`), { status: 400 });
+  const base = name.replace(/ 2$/, '');
+  const p = HeadRush.blockPath(name);
+  const [v, category, serializedA] = await Promise.all([
+    hr.get(p),
+    categoryOf(name),
+    hr.call(BLOCKS, 'serializeBlock', [name, 0]),
+  ]);
+  if (typeof serializedA !== 'string' || !serializedA) {
+    throw Object.assign(new Error(`could not serialize ${name}`), { status: 500 });
+  }
+  const doubling = v.Doubling === true;
+  const serializedB = doubling ? await hr.call(BLOCKS, 'serializeBlock', [name, 1]).catch(() => null) : null;
+  return {
+    name,
+    base,
+    category,
+    on: v.On !== false,
+    doubling,
+    doubleMode: v.DoubleMode === true,
+    serializedA,
+    serializedB: typeof serializedB === 'string' && serializedB ? serializedB : null,
+  };
+}
+
+function findNextEmptySlot(afterSlot, ch) {
+  for (let s = afterSlot + 1; s <= 14; s++) if (!ch[`ModuleType${s}`]) return s;
+  for (let s = 1; s < afterSlot; s++) if (!ch[`ModuleType${s}`]) return s;
+  return null;
+}
+
+async function applyBlockToSlot(clip, targetSlot, historyVerb) {
+  checkSlot(targetSlot);
+  const [beforeSnap, ch, cat] = await Promise.all([
+    exportRigSnapshot().catch(() => null),
+    hr.get(CHAIN),
+    modelCatalog(),
+  ]);
+  const others = new Set();
+  for (let i = 1; i <= 14; i++) if (i !== targetSlot && ch[`ModuleType${i}`]) others.add(cat.types[ch[`ModuleType${i}`]]);
+  const inst = !others.has(clip.base) ? clip.base : !others.has(`${clip.base} 2`) ? `${clip.base} 2` : null;
+  if (!inst) throw Object.assign(new Error(`${clip.base} is already in this rig twice`), { status: 409 });
+  const idx = cat.types.indexOf(inst);
+  if (idx < 1) throw Object.assign(new Error(`the unit has no slot type for ${inst}`), { status: 400 });
+
+  const key = `ModuleType${targetSlot}`;
+  if ((ch[key] ?? 0) !== idx) {
+    await hr.setParams(CHAIN, { [key]: idx });
+    for (let tries = 0; tries < 10; tries++) {
+      const now = await hr.get(CHAIN);
+      if ((now[key] ?? 0) === idx) break;
+      await new Promise((r) => setTimeout(r, 60));
+    }
+  }
+  const p = HeadRush.blockPath(inst);
+  if (clip.doubling) {
+    await hr.setParams(p, { Doubling: true }).catch(() => {});
+  }
+  await hr.call(BLOCKS, 'deserializeBlock', [inst, 0, clip.serializedA]);
+  if (clip.doubling && clip.serializedB) {
+    await hr.call(BLOCKS, 'deserializeBlock', [inst, 1, clip.serializedB]).catch(() => {});
+    await hr.setParams(p, { DoubleMode: !!clip.doubleMode }).catch(() => {});
+  }
+  await hr.setParams(p, { On: !!clip.on });
+  setEdited(true);
+  if (beforeSnap) {
+    const afterSnap = await exportRigSnapshot().catch(() => null);
+    if (afterSnap) {
+      recordHistory({ kind: 'snapshot', label: `${historyVerb} ${clip.base} → Slot ${targetSlot}`, before: beforeSnap, after: afterSnap });
+    }
+  }
+  return { ok: true, slot: targetSlot, name: inst, clipboard: clipboardSummary() };
+}
+
+async function copySlotBlock(slot) {
+  blockClipboard = await captureSlotBlock(slot);
+  return { ok: true, clipboard: clipboardSummary() };
+}
+
+async function pasteSlotBlock(slot, mode = 'replace') {
+  if (!blockClipboard) throw Object.assign(new Error('nothing copied to clipboard yet'), { status: 400 });
+  let targetSlot = slot;
+  if (mode === 'after' || !targetSlot) {
+    const ch = await hr.get(CHAIN);
+    targetSlot = findNextEmptySlot(Number.isInteger(slot) ? slot : 0, ch);
+    if (!targetSlot) throw Object.assign(new Error('no empty slots available in this rig'), { status: 409 });
+  }
+  return applyBlockToSlot(blockClipboard, targetSlot, 'Paste');
+}
+
+async function duplicateSlotBlock(slot) {
+  const clip = await captureSlotBlock(slot);
+  const ch = await hr.get(CHAIN);
+  const targetSlot = findNextEmptySlot(slot, ch);
+  if (!targetSlot) throw Object.assign(new Error('no empty slots available in this rig'), { status: 409 });
+  return applyBlockToSlot(clip, targetSlot, 'Duplicate');
+}
+
 async function statusView() {
   const unit = hr.status();
   if (unit.connected) {
@@ -1786,9 +1898,73 @@ async function eqOneView(target) {
   };
 }
 
+async function readEqPresets() {
+  try {
+    const raw = await fs.readFile(EQ_PRESETS_FILE, 'utf8');
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (e) {
+    if (e.code === 'ENOENT') return [];
+    return [];
+  }
+}
+
+async function writeEqPresets(list) {
+  await fs.mkdir(DATA_DIR, { recursive: true });
+  await fs.writeFile(EQ_PRESETS_FILE, JSON.stringify(list, null, 2) + '\n', 'utf8');
+}
+
+async function captureEqRaw(target) {
+  const p = EQ_PATHS[target];
+  const [m, v] = await Promise.all([hr.schema(p), hr.get(p)]);
+  const out = {};
+  for (const [k, pm] of Object.entries(m.properties ?? {})) {
+    if (k === 'Curve' || pm.readOnly) continue;
+    if (v[k] !== undefined) out[k] = v[k];
+  }
+  return out;
+}
+
 async function globalEqView() {
-  const [main, amp] = await Promise.all([eqOneView('main'), eqOneView('amp')]);
-  return { main, amp };
+  const [main, amp, presets] = await Promise.all([eqOneView('main'), eqOneView('amp'), readEqPresets()]);
+  return { main, amp, presets: presets.map(({ id, name, updatedAt }) => ({ id, name, updatedAt })) };
+}
+
+async function saveGlobalEqPreset(name) {
+  const clean = cleanName(name);
+  if (!clean) throw Object.assign(new Error('give the Global EQ preset a name'), { status: 400 });
+  const [main, amp, list] = await Promise.all([captureEqRaw('main'), captureEqRaw('amp'), readEqPresets()]);
+  const existing = list.find((p) => p.name.toLowerCase() === clean.toLowerCase());
+  const id = existing?.id || `eq-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  const entry = { id, name: clean, main, amp, updatedAt: new Date().toISOString() };
+  const next = existing ? list.map((p) => (p.id === id ? entry : p)) : [...list, entry];
+  next.sort((a, b) => a.name.localeCompare(b.name));
+  await writeEqPresets(next);
+  return { ok: true, preset: { id, name: clean, updatedAt: entry.updatedAt }, presets: next.map(({ id: pid, name: pname, updatedAt }) => ({ id: pid, name: pname, updatedAt })) };
+}
+
+async function loadGlobalEqPreset(id, target = 'both') {
+  if (!id || typeof id !== 'string') throw Object.assign(new Error('preset id required'), { status: 400 });
+  const list = await readEqPresets();
+  const preset = list.find((p) => p.id === id);
+  if (!preset) throw Object.assign(new Error('Global EQ preset not found'), { status: 404 });
+  const applyOne = async (t) => {
+    const props = preset[t];
+    if (props && typeof props === 'object' && Object.keys(props).length) {
+      await hr.setParams(EQ_PATHS[t], props);
+    }
+  };
+  if (target === 'main' || target === 'amp') await applyOne(target);
+  else await Promise.all([applyOne('main'), applyOne('amp')]);
+  return { ...(await globalEqView()), loadedPreset: preset.name };
+}
+
+async function deleteGlobalEqPreset(id) {
+  if (!id || typeof id !== 'string') throw Object.assign(new Error('preset id required'), { status: 400 });
+  const list = await readEqPresets();
+  const next = list.filter((p) => p.id !== id);
+  await writeEqPresets(next);
+  return { ok: true, presets: next.map(({ id: pid, name: pname, updatedAt }) => ({ id: pid, name: pname, updatedAt })) };
 }
 
 async function updateGlobalEq({ target = 'main', props, reset }) {
@@ -2298,6 +2474,21 @@ export const server = http.createServer(async (req, res) => {
       const { name, preset } = await readBody(req);
       return json(res, 200, await deleteBlockPreset(name, preset));
     }
+    if (url.pathname === '/api/block/clipboard') {
+      return json(res, 200, { clipboard: clipboardSummary() });
+    }
+    if (url.pathname === '/api/block/copy' && req.method === 'POST') {
+      const { slot } = await readBody(req);
+      return json(res, 200, await copySlotBlock(Number(slot)));
+    }
+    if (url.pathname === '/api/block/paste' && req.method === 'POST') {
+      const { slot, mode } = await readBody(req);
+      return json(res, 200, await pasteSlotBlock(slot == null ? null : Number(slot), mode));
+    }
+    if (url.pathname === '/api/block/duplicate' && req.method === 'POST') {
+      const { slot } = await readBody(req);
+      return json(res, 200, await duplicateSlotBlock(Number(slot)));
+    }
     if (url.pathname === '/api/files') {
       return json(res, 200, await listUnitFiles(url.searchParams.get('dir'), url.searchParams.get('fileType')));
     }
@@ -2331,6 +2522,21 @@ export const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/globaleq') {
       if (req.method === 'POST') return json(res, 200, await updateGlobalEq(await readBody(req)));
       return json(res, 200, await globalEqView());
+    }
+    if (url.pathname === '/api/globaleq/presets') {
+      return json(res, 200, { presets: (await readEqPresets()).map(({ id, name, updatedAt }) => ({ id, name, updatedAt })) });
+    }
+    if (url.pathname === '/api/globaleq/presets/save' && req.method === 'POST') {
+      const { name } = await readBody(req);
+      return json(res, 200, await saveGlobalEqPreset(name));
+    }
+    if (url.pathname === '/api/globaleq/presets/load' && req.method === 'POST') {
+      const { id, target } = await readBody(req);
+      return json(res, 200, await loadGlobalEqPreset(id, target));
+    }
+    if (url.pathname === '/api/globaleq/presets/delete' && req.method === 'POST') {
+      const { id } = await readBody(req);
+      return json(res, 200, await deleteGlobalEqPreset(id));
     }
     if (url.pathname === '/api/mic') {
       if (req.method === 'POST') return json(res, 200, await updateMic(await readBody(req)));

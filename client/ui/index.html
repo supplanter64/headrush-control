@@ -62,10 +62,11 @@
       <a href="/perform" class="perform-link">Perform</a>
       <button id="assignBtn" class="tool-btn" title="Footswitches, scenes, expression pedals, Ext Amp & MIDI">Assign</button>
       <button id="settingsBtn" class="tool-btn" title="Global Audio I/O, General, Expression Pedal & MIDI settings">Settings</button>
-      <div class="pop-wrap" hidden><button id="micBtn" class="tool-btn" title="Mic Input & Vocal Dry Out">Mic</button></div>
-      <div class="pop-wrap"><button id="eqBtn" class="tool-btn" title="Global EQ (Main & Amp Out)">EQ</button></div>
-      <div class="pop-wrap"><button id="drumsBtn" class="tool-btn" title="Drum Machine">Drums</button></div>
-      <div class="pop-wrap"><button id="tempoBtn" class="tempo" title="Click to adjust or tap tempo"><span class="label">Tempo</span><span id="tempo">—</span></button></div>
+      <div class="pop-wrap ui-extra" hidden><button id="micBtn" class="tool-btn" title="Mic Input & Vocal Dry Out">Mic</button></div>
+      <div class="pop-wrap ui-extra"><button id="eqBtn" class="tool-btn" title="Global EQ (Main & Amp Out)">EQ</button></div>
+      <div class="pop-wrap ui-extra"><button id="drumsBtn" class="tool-btn" title="Drum Machine">Drums</button></div>
+      <button id="tunerBtn" class="tool-btn ui-extra" title="Chromatic Tuner (T)">Tuner</button>
+      <div class="pop-wrap"><button id="tempoBtn" class="tempo" title="Click to adjust or tap tempo"><span class="tempo-led" id="tempoLed" aria-hidden="true"></span><span class="label">Tempo</span><span id="tempo">—</span></button></div>
       <div class="pop-wrap"><button id="conn" class="conn off" title="Unit connection & LAN settings"><span class="dot"></span><span id="connText">Connecting</span></button></div>
     </div>
   </header>
@@ -85,6 +86,10 @@
           <button type="button" data-mode="sliders">Sliders</button>
         </div>
         <button type="button" id="themeBtn" class="chip theme-btn" title="Switch display theme (Dark / High Contrast / Sunlight)">◐ Dark</button>
+        <div class="ui-mode-wrap">
+          <button type="button" id="uiModeBtn" class="chip ui-mode-btn" title="Toggle Basic / Advanced UI layout">Advanced</button>
+          <button type="button" id="uiLayoutBtn" class="chip ui-layout-btn" title="Customize Basic / Advanced UI visibility" aria-label="Customize UI layout">⚙</button>
+        </div>
         <label class="art-toggle" title="Show the unit's own block artwork (loaded from the unit, not part of this app)">
           <input type="checkbox" id="showArt"> Unit artwork
         </label>
@@ -121,6 +126,7 @@
         <h3 id="fileModalTitle">Choose file</h3>
         <button class="close" id="fileModalClose" aria-label="Close">×</button>
       </div>
+      <div id="fileTabs" class="seg file-tabs" role="tablist" aria-label="File browser view"></div>
       <div id="fileBreadcrumbs" class="file-crumbs"></div>
       <input id="fileFilter" type="search" placeholder="Filter files & folders…" autocomplete="off">
       <div id="fileList" class="file-browser-list"></div>
@@ -130,6 +136,30 @@
       </div>
     </div>
   </div>
+
+  <div id="uiLayoutModal" class="modal" hidden>
+    <div class="modal-box ui-layout-box">
+      <div class="file-modal-head">
+        <h3>UI Layout &amp; Profiles</h3>
+        <button class="close" id="uiLayoutClose" aria-label="Close">×</button>
+      </div>
+      <div id="uiLayoutBody" class="ui-layout-body"></div>
+      <div class="modal-actions">
+        <button id="uiLayoutReset" class="ghost">Reset defaults</button>
+        <button id="uiLayoutDone" class="primary">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="tuner" id="tuner" hidden>
+    <div class="tuner-note" id="tunerNote">—</div>
+    <div class="tuner-meter"><div class="tuner-center"></div><div class="tuner-needle" id="tunerNeedle"></div></div>
+    <div class="tuner-cents" id="tunerCents">play a string</div>
+    <div class="tuner-ref" id="tunerRef"></div>
+    <button class="tuner-close" id="tunerClose">Close tuner</button>
+  </div>
+
+  <div id="slotCtxMenu" class="preset-menu slot-ctx-menu" hidden></div>
 
   <div id="modal" class="modal" hidden>
     <div class="modal-box">
