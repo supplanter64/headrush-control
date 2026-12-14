@@ -1,6 +1,8 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import fs from 'node:fs/promises';
+import os from 'node:os';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -60,7 +62,7 @@ function createMockCoreUnit() {
     '/Evil/API/Blocks': {
       meta: { properties: {} },
       value: {
-        ModuleTypes: ['Empty Slot', 'Anxiety OD', 'Neural Amp Modeler'],
+        ModuleTypes: ['Empty Slot', 'Anxiety OD', 'Neural Amp Modeler', 'Anxiety OD 2'],
         BlockSelectorCategories: ['Overdrive', 'Clone'],
         BlockSelectorCategoriesForDisplay: ['Overdrive', 'Clone'],
       },
@@ -77,8 +79,7 @@ function createMockCoreUnit() {
       meta: {
         properties: {
           Routing: { type: 'integer', minimum: 0, maximum: 9 },
-          ModuleType1: { type: 'integer', minimum: 0, maximum: 10 },
-          ModuleType2: { type: 'integer', minimum: 0, maximum: 10 },
+          ...Object.fromEntries(Array.from({ length: 14 }, (_, i) => [`ModuleType${i + 1}`, { type: 'integer', minimum: 0, maximum: 10 }])),
           CanDouble1: { type: 'boolean' },
           CanDouble2: { type: 'boolean' },
           DoubleSwitch: { type: 'boolean', 'x-options': { strings: ['A', 'B'] } },
@@ -97,6 +98,36 @@ function createMockCoreUnit() {
       meta: { properties: { On: { type: 'boolean' }, Drive: { type: 'number', minimum: 0, maximum: 100, 'x-options': { format: '%.0f %%', default: 0.5 } }, PresetName: { type: 'string' } } },
       value: { On: true, Drive: 0.5, PresetName: '+Default', order: ['Drive'], labels: ['Drive'] },
     },
+    '/Evil/Engine/Patch/Anxiety_OD_2': {
+      meta: { properties: { On: { type: 'boolean' }, Drive: { type: 'number', minimum: 0, maximum: 100, 'x-options': { format: '%.0f %%', default: 0.5 } }, PresetName: { type: 'string' } } },
+      value: { On: true, Drive: 0.5, PresetName: '+Default', order: ['Drive'], labels: ['Drive'] },
+    },
+    ...Object.fromEntries(['GlobalEQMain', 'GlobalEQAmp'].map((eqName) => [
+      `/Evil/Engine/${eqName}`,
+      {
+        meta: {
+          properties: {
+            On: { type: 'boolean' },
+            MasterGain: { type: 'number', minimum: -12, maximum: 12, 'x-options': { format: '%.1f dB', default: 0.5 } },
+            Curve: { type: 'array', readOnly: true },
+            ...Object.fromEntries([1, 2, 3, 4].flatMap((b) => [
+              [`Freq${b}`, { type: 'number', minimum: 20, maximum: 20000, 'x-options': { format: '%.0f Hz', normalizeAlgo: 6, default: 0.5 } }],
+              [`Gain${b}`, { type: 'number', minimum: -18, maximum: 18, 'x-options': { format: '%.1f dB', default: 0.5 } }],
+              [`Q${b}`, { type: 'number', minimum: 0.2, maximum: 10, 'x-options': { format: '%.1f', normalizeAlgo: 5, default: 0.2 } }],
+              [`Type${b}`, { type: 'boolean', 'x-options': { strings: ['Shelf', 'Cut'], default: false } }],
+            ])),
+          },
+        },
+        value: {
+          On: eqName === 'GlobalEQMain',
+          MasterGain: 0.5,
+          Curve: [0.5, 0.5],
+          ...Object.fromEntries([1, 2, 3, 4].flatMap((b) => [
+            [`Freq${b}`, 0.5], [`Gain${b}`, 0.5], [`Q${b}`, 0.2], [`Type${b}`, false],
+          ])),
+        },
+      },
+    ])),
     '/Evil/Engine/Patch/Neural_Amp_Modeler': {
       meta: {
         properties: {
@@ -220,8 +251,10 @@ describe('Bridge server API & validation paths', () => {
   let mock;
   let bridgeProc;
   let baseUrl;
+  let tempDataDir;
 
   before(async () => {
+    tempDataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'hr-test-'));
     mock = createMockCoreUnit();
     await new Promise((r) => mock.server.listen(0, '127.0.0.1', r));
     const mockPort = mock.server.address().port;
@@ -229,7 +262,7 @@ describe('Bridge server API & validation paths', () => {
     baseUrl = `http://127.0.0.1:${bridgePort}`;
 
     bridgeProc = spawn(process.execPath, [path.join(ROOT, 'client/server.mjs')], {
-      env: { ...process.env, PORT: String(bridgePort), BIND: '127.0.0.1', HR_HOST: `127.0.0.1:${mockPort}` },
+      env: { ...process.env, PORT: String(bridgePort), BIND: '127.0.0.1', HR_HOST: `127.0.0.1:${mockPort}`, HR_DATA_DIR: tempDataDir },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     await new Promise((resolve, reject) => {
@@ -244,6 +277,7 @@ describe('Bridge server API & validation paths', () => {
   after(async () => {
     bridgeProc?.kill('SIGTERM');
     await new Promise((r) => mock.server.close(r));
+    if (tempDataDir) await fs.rm(tempDataDir, { recursive: true, force: true });
   });
 
   const api = async (p, body) => {
@@ -660,5 +694,51 @@ describe('Bridge server API & validation paths', () => {
     const pB = await api('/api/block/preset', { name: 'Neural Amp Modeler', preset: '+Default', side: 1 });
     assert.equal(pB.status, 200);
     assert.ok(mock.calls.some((c) => c.kind === 'call' && c.method === 'loadBlockPreset' && c.args[2] === 1));
+  });
+
+  it('supports cross-rig block Copy/Paste/Duplicate and persistent Global EQ Venue Presets', async () => {
+    // Copy slot 1 (Anxiety OD) into bridge clipboard
+    const cp = await api('/api/block/copy', { slot: 1 });
+    assert.equal(cp.status, 200);
+    assert.equal(cp.json.clipboard.name, 'Anxiety OD');
+    const cb = await api('/api/block/clipboard');
+    assert.equal(cb.json.clipboard.base, 'Anxiety OD');
+
+    // Duplicate slot 1 -> lands in next empty slot (slot 3) as Anxiety OD 2
+    const dup = await api('/api/block/duplicate', { slot: 1 });
+    assert.equal(dup.status, 200);
+    assert.equal(dup.json.slot, 3);
+    assert.equal(dup.json.name, 'Anxiety OD 2');
+
+    // Pasting a third instance into slot 4 is rejected with 409
+    const third = await api('/api/block/paste', { slot: 4, mode: 'replace' });
+    assert.equal(third.status, 409);
+
+    // Pasting over slot 3 (replacing Anxiety OD 2) succeeds cleanly
+    const repl = await api('/api/block/paste', { slot: 3, mode: 'replace' });
+    assert.equal(repl.status, 200);
+    assert.equal(repl.json.name, 'Anxiety OD 2');
+
+    // Clean up slot 3
+    await api('/api/slot', { slot: 3, model: null });
+
+    // Save, list, load, and delete Global EQ venue presets
+    await api('/api/globaleq', { target: 'main', props: { MasterGain: 0.7, Gain1: 0.65 } });
+    const saved = await api('/api/globaleq/presets/save', { name: 'Church FOH' });
+    assert.equal(saved.status, 200);
+    assert.equal(saved.json.preset.name, 'Church FOH');
+    assert.equal(saved.json.presets.length, 1);
+
+    // Change live EQ, then reload saved venue preset and verify MasterGain restored
+    await api('/api/globaleq', { target: 'main', props: { MasterGain: 0.2 } });
+    const loaded = await api('/api/globaleq/presets/load', { id: saved.json.preset.id });
+    assert.equal(loaded.status, 200);
+    assert.equal(loaded.json.loadedPreset, 'Church FOH');
+    assert.equal(loaded.json.main.masterGain.value, 0.7);
+    assert.equal(loaded.json.main.bands[0].gain.value, 0.65);
+
+    const del = await api('/api/globaleq/presets/delete', { id: saved.json.preset.id });
+    assert.equal(del.status, 200);
+    assert.equal(del.json.presets.length, 0);
   });
 });
