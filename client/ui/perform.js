@@ -1,5 +1,6 @@
 // Performance view: big rig name, prev/next, dynamic 6/8/10 footswitches (with Bank A/B on Core), and tuner.
-import { initConnectionPanel, initTempoPanel, initDrumsPanel, initGlobalEqPanel, initMicPanel, cycleTheme, onThemeChange } from './tools.js';
+import { initConnectionPanel, initTempoPanel, initDrumsPanel, initMicPanel, cycleTheme, onThemeChange } from './tools.js';
+import { initGlobalEqModal } from './eq-modals.js';
 import { initPerformControls } from './controls-modal.js';
 const $ = (s) => document.querySelector(s);
 const el = (tag, attrs = {}, ...kids) => {
@@ -292,7 +293,7 @@ function onChange({ path, prop, value }) {
 const connPanel = initConnectionPanel({ button: $('#conn'), toast, defaultQr: 'perform' });
 const tempoPanel = initTempoPanel({ button: $('#tempoBtn'), getBpm: () => S.tempo, toast });
 const drumsPanel = initDrumsPanel({ button: $('#drumsBtn'), toast });
-const eqPanel = initGlobalEqPanel({ button: $('#eqBtn'), toast });
+const eqPanel = initGlobalEqModal({ button: $('#eqBtn'), toast });
 const micPanel = initMicPanel({ button: $('#micBtn'), toast });
 
 function connect() {

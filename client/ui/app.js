@@ -1,6 +1,7 @@
 // HeadRush Control: browser side. Talks only to the local bridge (server.mjs).
 import { renderChain as renderChainDiagram, routingIcon, ROUTINGS, catInfo, catIcon, escapeHtml } from './chain.js';
-import { initConnectionPanel, initTempoPanel, initDrumsPanel, initGlobalEqPanel, initMicPanel, cycleTheme, onThemeChange } from './tools.js';
+import { initConnectionPanel, initTempoPanel, initDrumsPanel, initMicPanel, cycleTheme, onThemeChange } from './tools.js';
+import { initGlobalEqModal, openSlotEqModal } from './eq-modals.js';
 import { createAssignController } from './assign.js';
 import { createSetlistManager } from './setlists.js';
 import { createSettingsController } from './settings.js';
@@ -308,7 +309,7 @@ const DEFAULT_UI_PROFILES = {
   basic: { showSlotEq: false, showBadges: false, showToolbarExtras: false, showUndoHistory: false, showUnitArtwork: false },
 };
 const UI_VIS_ITEMS = [
-  ['showSlotEq', 'Slot EQ & mix strip', 'Show per-block Slot EQ, Mix, and Phase controls below parameters'],
+  ['showSlotEq', 'Slot EQ… button', 'Show the Slot EQ… dialog button (interactive EQ graph, Block Mix & Phase) in the block editor'],
   ['showBadges', 'Footswitch & A|B badges', 'Show FS#, S#, and A|B indicators above blocks in the signal chain'],
   ['showToolbarExtras', 'Extra toolbar buttons', 'Show EQ, Drums, Mic, and Tuner buttons in the top bar'],
   ['showUndoHistory', 'Undo / Redo / A/B bar', 'Show Undo, Redo, A/B Compare, and Edit History in the header'],
@@ -560,7 +561,26 @@ function setOn(slot, on) {
 }
 
 // ---- Editor -----------------------------------------------------------------------------
+let activeSlotEqModal = null;
+function closeSlotEqModal() {
+  if (activeSlotEqModal) {
+    try { activeSlotEqModal.close(); } catch {}
+    activeSlotEqModal = null;
+  }
+}
+function isSlotEqActive(ctrls) {
+  if (!ctrls?.length) return false;
+  const byKey = new Map(ctrls.map((c) => [c.key, c]));
+  if (byKey.get('SltEQOn')?.value === true) return true;
+  const mix = byKey.get('SltMix');
+  if (mix && typeof mix.value === 'number' && mix.value < 0.995) return true;
+  if (byKey.get('SltPhase')?.value === true) return true;
+  if (byKey.get('SltPhaseR')?.value === true) return true;
+  return false;
+}
+
 async function select(name) {
+  closeSlotEqModal();
   S.browse = null;
   assignCtrl.close();
   setlistMgr.close();
@@ -615,16 +635,48 @@ function renderEditor() {
       !isDouble && b.preset ? `Preset: ${b.preset}` : null,
     ].filter(Boolean).join(' · ');
   const presetSel = slot && !isDouble ? buildPresetPicker(b, 0, b.preset) : null;
+  const slotEqGroup = b.groups.find((g) => g.title === 'Slot EQ & mix');
+  let slotEqBtn = null;
+  if (slotEqGroup && slotEqGroup.controls.length) {
+    const syncSlotEqBtn = () => {
+      if (!slotEqBtn) return;
+      const active = isSlotEqActive(slotEqGroup.controls);
+      slotEqBtn.classList.toggle('active', active);
+      slotEqBtn.title = active
+        ? 'Open Slot EQ & Mix dialog (active on this slot)'
+        : 'Open interactive Slot EQ, Block Mix & Phase dialog';
+    };
+    slotEqBtn = el('button', {
+      type: 'button',
+      class: 'ghost slot-eq-btn',
+      onclick: () => {
+        closeSlotEqModal();
+        activeSlotEqModal = {
+          path: b.path,
+          ...openSlotEqModal({ block: b, slotControls: slotEqGroup.controls, write, onUpdate: syncSlotEqBtn }),
+        };
+      },
+    }, 'Slot EQ…');
+    syncSlotEqBtn();
+    for (const c of slotEqGroup.controls) {
+      S.controls.set(c.key, (v) => {
+        c.value = v;
+        syncSlotEqBtn();
+        if (activeSlotEqModal?.path === b.path) activeSlotEqModal.refresh();
+      });
+    }
+  }
   const head = el('div', { class: 'ed-head' },
     showArt() && !io ? el('img', { src: imgFor(b.name), alt: '' }) : badge,
     el('div', {}, el('h2', {}, b.name), el('div', { class: 'sub preset' }, sub)),
     el('div', { class: 'spacer' }),
     slot ? el('div', { class: 'ed-actions' },
       presetSel,
+      slotEqBtn,
       el('button', { class: 'ghost', title: 'Copy this block and its settings (⌘C — paste into any rig)', onclick: () => copySlotBlock(slot.slot) }, 'Copy'),
       el('button', { class: 'ghost', title: 'Duplicate this block into the next empty slot (⌘D)', onclick: () => duplicateSlotBlock(slot.slot) }, 'Duplicate'),
       el('button', { class: 'ghost', title: 'Put a different model in this slot', onclick: () => openBrowser(slot.slot) }, 'Change model'),
-      el('button', { class: 'ghost danger', title: 'Empty this slot', onclick: () => removeBlock(slot) }, 'Remove')) : '',
+      el('button', { class: 'ghost danger', title: 'Empty this slot', onclick: () => removeBlock(slot) }, 'Remove')) : (slotEqBtn ? el('div', { class: 'ed-actions' }, slotEqBtn) : ''),
     el('button', { id: 'bypassBtn', class: 'bypass', onclick: () => {
       const slot = S.state.chain.find((s) => s.path === b.path);
       if (slot) setOn(slot, !b.on); else { b.on = !b.on; write(b.path, 'On', b.on); renderBypass(); }
@@ -644,6 +696,7 @@ function renderEditor() {
     }
   }
   for (const g of b.groups) {
+    if (g.title === 'Slot EQ & mix') continue;
     if (isDouble && (g.side === 0 || g.side === 1)) {
       const activeInSwitch = b.dual.mode && b.dual.activeSide === g.side;
       body.push(
@@ -655,11 +708,10 @@ function renderEditor() {
         el('div', { class: 'controls' }, ...g.controls.map(control)),
       );
     } else {
-      const isSlotEq = g.title === 'Slot EQ & mix';
-      const titleEl = el('div', { class: 'label group-title' }, g.title);
-      const ctrlsEl = el('div', { class: 'controls' }, ...g.controls.map(control));
-      if (isSlotEq) body.push(el('div', { class: 'slot-eq-group' }, titleEl, ctrlsEl));
-      else body.push(titleEl, ctrlsEl);
+      body.push(
+        el('div', { class: 'label group-title' }, g.title),
+        el('div', { class: 'controls' }, ...g.controls.map(control)),
+      );
     }
   }
   $('#editor').replaceChildren(head, ...body);
@@ -1713,6 +1765,7 @@ $('#setlistSelect').addEventListener('change', (e) => {
   switchRig(() => post('/api/setlist/load', { id, force: S.force })).then(loadRigs);
 });
 document.addEventListener('keydown', (e) => {
+  if (document.getElementById('slotEqModal') || ($('#globalEqModal') && !$('#globalEqModal').hidden)) return;
   if (!$('#fileModal').hidden) { if (e.key === 'Escape') closeFileBrowser(); return; }
   if (!$('#uiLayoutModal').hidden) { if (e.key === 'Escape') closeUiLayoutModal(); return; }
   if (!$('#modal').hidden) return;
@@ -1808,6 +1861,7 @@ async function refresh() {
   }
   renderHeader();
   if (rigChanged || (S.selected && !IO_NAMES.includes(S.selected) && !S.state.chain.some((s) => s.name === S.selected))) {
+    closeSlotEqModal();
     S.selected = null;
     S.block = null;
     if (!assignCtrl.isOpen && !settingsCtrl.isOpen && !setlistMgr.isOpen && !syncCtrl.isOpen && !S.browse) {
@@ -1930,7 +1984,7 @@ const notify = (msg, ok) => (ok ? toast2(msg) : toast(msg));
 const connPanel = initConnectionPanel({ button: $('#conn'), toast: notify, defaultQr: 'perform' });
 const tempoPanel = initTempoPanel({ button: $('#tempoBtn'), getBpm: () => S.state?.tempo?.real, toast: notify });
 const drumsPanel = initDrumsPanel({ button: $('#drumsBtn'), toast: notify });
-const eqPanel = initGlobalEqPanel({ button: $('#eqBtn'), toast: notify });
+const eqPanel = initGlobalEqModal({ button: $('#eqBtn'), toast: notify });
 const micPanel = initMicPanel({ button: $('#micBtn'), toast: notify });
 const assignCtrl = createAssignController({
   container: $('#editor'),
