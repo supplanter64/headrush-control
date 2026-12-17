@@ -307,6 +307,8 @@ export function initPerformControls({ button, getSwitchCount, onAction, toast })
     }
     const sysModal = document.querySelector('#modal');
     if (sysModal && !sysModal.hidden) return;
+    const eqModal = document.querySelector('#globalEqModal');
+    if (eqModal && !eqModal.hidden) return;
     if (e.target.matches('input, select, textarea')) return;
     const k = normalizeKey(e.key);
     for (const a of visibleActions()) {
