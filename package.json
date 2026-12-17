@@ -41,6 +41,7 @@
     "systemd:status": "./scripts/install-systemd.sh status",
     "systemd:restart": "./scripts/install-systemd.sh restart",
     "systemd:logs": "./scripts/install-systemd.sh logs",
-    "systemd:uninstall": "./scripts/install-systemd.sh uninstall"
+    "systemd:uninstall": "./scripts/install-systemd.sh uninstall",
+    "install:mac": "./scripts/install-mac.sh"
   }
 }

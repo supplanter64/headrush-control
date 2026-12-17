@@ -50,15 +50,18 @@ For a double-click native window with built-in **Web MIDI** support, menu bar / 
    - **macOS (Intel)**: `HeadRush.Control-*.dmg`
    - **Windows**: `HeadRush.Control.Setup.*.exe` (installer) or `HeadRush.Control.*.exe` (portable)
    - **Linux**: `HeadRush.Control-*.AppImage`
-2. *First-launch note (unsigned community builds)*: On macOS, if Gatekeeper warns that the app is from an unidentified developer, open **System Settings → Privacy & Security → Open Anyway** (or run `xattr -dr com.apple.quarantine "/Applications/HeadRush Control.app"`). On Windows SmartScreen, click **More info → Run anyway**.
+2. *First-launch note (unsigned community builds)*: On macOS, drag **HeadRush Control.app** into `~/Applications` (or `/Applications`). If Gatekeeper warns that the app is from an unidentified developer, open **System Settings → Privacy & Security → Open Anyway** (or run `xattr -dr com.apple.quarantine "$HOME/Applications/HeadRush Control.app"`). On Windows SmartScreen, click **More info → Run anyway**.
 
-Or build the desktop app locally from the isolated `desktop/` wrapper (the core repo stays zero-dependency):
+Or build and install the desktop app locally to `~/Applications` from the isolated `desktop/` wrapper (the core repo stays zero-dependency):
 
 ```sh
+npm run install:mac    # build for your Mac and install to ~/Applications/HeadRush Control.app
+
+# Or run / package manually from desktop/:
 cd desktop
 npm install
-npm start          # run the desktop app in dev mode
-npm run dist:mac   # build macOS .dmg & .zip (or dist:win / dist:linux)
+npm start              # run the desktop app in dev mode
+npm run dist:mac       # build macOS .dmg & .zip (or dist:win / dist:linux)
 ```
 
 > **Note**: While the desktop app is open, it still exposes the local bridge on `0.0.0.0:8787`, so your **iPad, iPhone, or Android tablet** on the same Wi-Fi can connect directly to `/perform` (use **File → Copy LAN Perform URL** or scan the QR code in the **Live** popover). If a background bridge is already running on port `8787`, the desktop app automatically shares it.
