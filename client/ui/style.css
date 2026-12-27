@@ -411,11 +411,12 @@ main { padding: 20px 24px; display: grid; gap: 20px; }
 .ed-head .preset { color: var(--muted); font-size: 13px; }
 .ed-head .spacer { flex: 1; }
 .bypass {
-  border: 1px solid var(--btn-line); background: var(--btn); color: var(--text); border-radius: 999px;
+  border: 1.5px dotted color-mix(in srgb, var(--muted) 65%, var(--btn-line));
+  background: var(--btn); color: var(--muted); border-radius: 999px;
   padding: 8px 18px; font-size: 14px; cursor: pointer; min-width: 92px;
 }
-.bypass:hover:not(.on) { background: var(--btn-hover); }
-.bypass.on { background: var(--accent-dim); border-color: var(--accent); }
+.bypass:hover:not(.on) { background: var(--btn-hover); border-color: var(--muted); color: var(--text); }
+.bypass.on { background: var(--accent-dim); border: 1px solid var(--accent); color: var(--text); }
 .group-title { margin: 22px 0 10px; }
 .dual-bar {
   display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px;

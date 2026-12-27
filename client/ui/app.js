@@ -351,7 +351,23 @@ function saveUiProfiles() {
   localStorage.setItem(UI_PROFILES_KEY, JSON.stringify(uiProfiles));
   applyUiProfile();
 }
+let defaultLandingView = 'studio';
+fetch('/api/ui-prefs').then((r) => (r.ok ? r.json() : null)).then((p) => { if (p?.defaultView) defaultLandingView = p.defaultView; }).catch(() => {});
+
 function renderUiLayoutModal() {
+  const viewSeg = el('div', { class: 'seg', role: 'group', 'aria-label': 'Default landing page' },
+    ...[['studio', 'Studio'], ['classic', 'Classic'], ['perform', 'Perform']].map(([id, lbl]) => el('button', {
+      type: 'button',
+      class: defaultLandingView === id ? 'active' : '',
+      onclick: async () => {
+        defaultLandingView = id;
+        renderUiLayoutModal();
+        try {
+          await post('/api/ui-prefs', { defaultView: id });
+          toast2(`Default landing page: ${lbl}`);
+        } catch (e) { toast(e.message); }
+      },
+    }, lbl)));
   const modeSeg = el('div', { class: 'seg', role: 'group', 'aria-label': 'Active UI profile' },
     el('button', { type: 'button', class: uiMode === 'basic' ? 'active' : '', onclick: () => { uiMode = 'basic'; saveUiProfiles(); renderUiLayoutModal(); } }, 'Basic'),
     el('button', { type: 'button', class: uiMode === 'advanced' ? 'active' : '', onclick: () => { uiMode = 'advanced'; saveUiProfiles(); renderUiLayoutModal(); } }, 'Advanced'));
@@ -368,6 +384,7 @@ function renderUiLayoutModal() {
       el('div', {}, el('div', { class: 'ui-vis-title' }, title), el('div', { class: 'ui-vis-desc' }, desc)));
   });
   $('#uiLayoutBody').replaceChildren(
+    el('div', { class: 'ui-vis-head' }, el('span', { class: 'label' }, 'Default landing page'), viewSeg),
     el('div', { class: 'ui-vis-head' }, el('span', { class: 'label' }, 'Editing profile'), modeSeg),
     el('div', { class: 'ui-vis-list' }, ...rows));
 }
@@ -553,11 +570,30 @@ window.addEventListener('resize', () => {
   $('#historyPop').hidden = true;
 });
 
+function syncChainSelection() {
+  const root = $('#chain');
+  if (!root) return;
+  root.querySelectorAll('.node[data-name]').forEach((node) => {
+    node.classList.toggle('selected', node.dataset.name === S.selected);
+  });
+  root.querySelectorAll('.node.empty.selected').forEach((node) => {
+    node.classList.remove('selected');
+  });
+}
+
+function syncChainSlotOn(slot) {
+  const node = $(`#chain .node.block[data-slot="${slot.slot}"]`);
+  if (!node) { renderChain(); return; }
+  node.classList.toggle('bypassed', !slot.on);
+  const pwr = node.querySelector('.pwr');
+  if (pwr) pwr.title = slot.on ? 'On: click to bypass' : 'Bypassed: click to turn on';
+}
+
 function setOn(slot, on) {
-  slot.on = on;
-  write(slot.path, 'On', on);
-  renderChain();
-  if (S.block?.path === slot.path) { S.block.on = on; renderBypass(); }
+  slot.on = !!on;
+  write(slot.path, 'On', slot.on);
+  syncChainSlotOn(slot);
+  if (S.block?.path === slot.path) { S.block.on = slot.on; renderBypass(); }
 }
 
 // ---- Editor -----------------------------------------------------------------------------
@@ -579,7 +615,15 @@ function isSlotEqActive(ctrls) {
   return false;
 }
 
-async function select(name) {
+let selectSeq = 0;
+let pendingSelectName = null;
+
+async function select(name, { force = false } = {}) {
+  const otherViewOpen = !!(S.browse || assignCtrl.isOpen || setlistMgr.isOpen || settingsCtrl.isOpen || syncCtrl.isOpen);
+  if (!force && !otherViewOpen && S.selected === name && (S.block?.name === name || pendingSelectName === name)) {
+    return;
+  }
+  const seq = ++selectSeq;
   closeSlotEqModal();
   S.browse = null;
   assignCtrl.close();
@@ -589,7 +633,9 @@ async function select(name) {
   $('#assignBtn').classList.remove('playing');
   $('#settingsBtn').classList.remove('playing');
   S.selected = name;
-  renderChain();
+  pendingSelectName = name;
+  if ($('#chain .node[data-name]')) syncChainSelection();
+  else renderChain();
   requestAnimationFrame(() => {
     const sc = $('#chainScroll');
     const selEl = $('#chain .node.selected');
@@ -598,8 +644,18 @@ async function select(name) {
     }
   });
   const r = await fetch(`/api/block?name=${encodeURIComponent(name)}`);
-  if (!r.ok) return toast(`could not read ${name}`);
-  S.block = await r.json();
+  if (!r.ok) {
+    if (seq === selectSeq) pendingSelectName = null;
+    return toast(`could not read ${name}`);
+  }
+  const block = await r.json();
+  if (seq !== selectSeq || S.selected !== name) return;
+  const slot = S.state?.chain?.find((x) => x.path === block.path);
+  if (slot && typeof block.on === 'boolean' && editedRecently(block.path, 'On')) {
+    block.on = !!slot.on;
+  }
+  S.block = block;
+  pendingSelectName = null;
   renderEditor();
 }
 
@@ -1879,10 +1935,10 @@ async function refresh() {
   renderChain();
   if (assignCtrl.isOpen) assignCtrl.refreshSoon();
   else if (settingsCtrl.isOpen) settingsCtrl.refreshSoon();
-  else if (!setlistMgr.isOpen && !syncCtrl.isOpen && !S.browse && S.selected) select(S.selected);
+  else if (!setlistMgr.isOpen && !syncCtrl.isOpen && !S.browse && S.selected) select(S.selected, { force: true });
 }
 let reselectTimer;
-const reselectSoon = () => { clearTimeout(reselectTimer); reselectTimer = setTimeout(() => { if (S.selected && !S.browse) select(S.selected); }, 150); };
+const reselectSoon = () => { clearTimeout(reselectTimer); reselectTimer = setTimeout(() => { if (S.selected && !S.browse) select(S.selected, { force: true }); }, 150); };
 const refreshSoon = () => { clearTimeout(refreshTimer); refreshTimer = setTimeout(refresh, 250); };
 let rigsTimer;
 const loadRigsSoon = () => { clearTimeout(rigsTimer); rigsTimer = setTimeout(loadRigs, 250); };
@@ -1958,13 +2014,13 @@ function onChange({ path, prop, value }) {
   if (path === '/Evil/Engine/DrumsCtrl') { drumsPanel.onChange(prop, value); return; }
   if (prop === 'On') {
     const slot = S.state.chain.find((s) => s.path === path);
-    if (slot && !editedRecently(path, 'On')) { slot.on = value; renderChain(); }
+    if (slot && !editedRecently(path, 'On')) { slot.on = !!value; syncChainSlotOn(slot); }
   }
   // The unit hides and shows controls by rewriting the block's labels (e.g. flipping Sync
   // swaps the ms knob for a note value), so rebuild the editor when they change.
   if (S.block?.path === path && (prop === 'labels' || prop === 'order')) return reselectSoon();
   if (S.block?.path === path && !editedRecently(path, prop)) {
-    if (prop === 'On') { S.block.on = value; renderBypass(); }
+    if (prop === 'On') { S.block.on = !!value; renderBypass(); }
     else if (prop === 'PresetName') {
       S.block.preset = value;
       const gA = S.block.groups?.find((g) => g.side === 0);
@@ -1993,7 +2049,7 @@ const assignCtrl = createAssignController({
   toast: notify,
   onClose: () => {
     $('#assignBtn').classList.remove('playing');
-    if (S.selected) select(S.selected);
+    if (S.selected) select(S.selected, { force: true });
     else $('#editor').replaceChildren(el('div', { class: 'empty' }, 'Select a block in the chain to edit it.'));
   },
 });
@@ -2004,7 +2060,7 @@ const setlistMgr = createSetlistManager({
   onSwitchSetlist: (id) => switchRig(() => post('/api/setlist/load', { id, force: S.force })).then(loadRigs),
   onRigsChanged: () => loadRigs(),
   onClose: () => {
-    if (S.selected) select(S.selected);
+    if (S.selected) select(S.selected, { force: true });
     else $('#editor').replaceChildren(el('div', { class: 'empty' }, 'Select a block in the chain to edit it.'));
   },
 });
@@ -2013,7 +2069,7 @@ const settingsCtrl = createSettingsController({
   toast: notify,
   onClose: () => {
     $('#settingsBtn').classList.remove('playing');
-    if (S.selected) select(S.selected);
+    if (S.selected) select(S.selected, { force: true });
     else $('#editor').replaceChildren(el('div', { class: 'empty' }, 'Select a block in the chain to edit it.'));
   },
 });
@@ -2023,7 +2079,7 @@ const syncCtrl = createSyncController({
   toast: notify,
   onDone: () => loadRigs(),
   onClose: () => {
-    if (S.selected) select(S.selected);
+    if (S.selected) select(S.selected, { force: true });
     else $('#editor').replaceChildren(el('div', { class: 'empty' }, 'Select a block in the chain to edit it.'));
   },
 });
@@ -2031,7 +2087,7 @@ $('#settingsBtn').addEventListener('click', () => {
   if (settingsCtrl.isOpen) {
     settingsCtrl.close();
     $('#settingsBtn').classList.remove('playing');
-    if (S.selected) select(S.selected);
+    if (S.selected) select(S.selected, { force: true });
     else $('#editor').replaceChildren(el('div', { class: 'empty' }, 'Select a block in the chain to edit it.'));
   } else {
     S.browse = null;
@@ -2061,7 +2117,7 @@ $('#assignBtn').addEventListener('click', () => {
   if (assignCtrl.isOpen) {
     assignCtrl.close();
     $('#assignBtn').classList.remove('playing');
-    if (S.selected) select(S.selected);
+    if (S.selected) select(S.selected, { force: true });
     else $('#editor').replaceChildren(el('div', { class: 'empty' }, 'Select a block in the chain to edit it.'));
   } else {
     S.browse = null;

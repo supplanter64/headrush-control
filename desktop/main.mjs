@@ -20,6 +20,7 @@ let tray = null;
 let bridge = null;
 let baseUrl = `http://127.0.0.1:${PREFERRED_PORT}`;
 let ownedBridge = false;
+let defaultView = 'studio';
 
 // Ensure only a single instance of HeadRush Control runs at once.
 if (!app.requestSingleInstanceLock()) {
@@ -84,17 +85,43 @@ async function ensureBridge() {
   baseUrl = `http://127.0.0.1:${bridge.port}`;
 }
 
-async function getLanPerformUrl() {
+async function getLanUrl(route = '/perform') {
+  const fromUrls = (urls) => (urls?.length ? `${urls[0].replace(/\/$/, '')}${route}` : null);
   if (bridge?.bridgeInfo) {
     const info = bridge.bridgeInfo();
-    if (info.performUrls?.length) return info.performUrls[0];
+    const u = route === '/perform' ? info.performUrls?.[0] : fromUrls(info.urls);
+    if (u) return u;
   }
   try {
     const r = await fetch(`${baseUrl}/api/status`, { signal: AbortSignal.timeout(1200) });
     const j = await r.json();
-    if (j?.bridge?.performUrls?.length) return j.bridge.performUrls[0];
+    const u = route === '/perform' ? j?.bridge?.performUrls?.[0] : fromUrls(j?.bridge?.urls);
+    if (u) return u;
   } catch {}
-  return `${baseUrl}/perform`;
+  return `${baseUrl}${route}`;
+}
+
+async function loadDefaultView() {
+  try {
+    const r = await fetch(`${baseUrl}/api/ui-prefs`, { signal: AbortSignal.timeout(1200) });
+    if (r.ok) {
+      const j = await r.json();
+      if (['studio', 'classic', 'perform'].includes(j?.defaultView)) defaultView = j.defaultView;
+    }
+  } catch {}
+}
+
+async function setDefaultView(view) {
+  defaultView = view;
+  try {
+    await fetch(`${baseUrl}/api/ui-prefs`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ defaultView: view }),
+    });
+  } catch {}
+  buildAppMenu();
+  refreshTrayMenu();
 }
 
 function navigateTo(pathname = '/') {
@@ -146,12 +173,25 @@ function buildAppMenu() {
     {
       label: 'File',
       submenu: [
-        { label: 'Editor', accelerator: 'CmdOrCtrl+1', click: () => navigateTo('/') },
-        { label: 'Performance Mode', accelerator: 'CmdOrCtrl+2', click: () => navigateTo('/perform') },
+        { label: 'Studio Editor', accelerator: 'CmdOrCtrl+1', click: () => navigateTo('/studio') },
+        { label: 'HeadRush Classic', accelerator: 'CmdOrCtrl+2', click: () => navigateTo('/classic') },
+        { label: 'Performance Mode', accelerator: 'CmdOrCtrl+3', click: () => navigateTo('/perform') },
+        {
+          label: 'Default Startup View',
+          submenu: [
+            { label: 'Studio Editor', type: 'radio', checked: defaultView === 'studio', click: () => setDefaultView('studio') },
+            { label: 'HeadRush Classic', type: 'radio', checked: defaultView === 'classic', click: () => setDefaultView('classic') },
+            { label: 'Performance Mode', type: 'radio', checked: defaultView === 'perform', click: () => setDefaultView('perform') },
+          ],
+        },
         { type: 'separator' },
         {
+          label: 'Copy LAN Classic URL (for iPad/Phone)',
+          click: async () => clipboard.writeText(await getLanUrl('/classic')),
+        },
+        {
           label: 'Copy LAN Perform URL (for iPad/Phone)',
-          click: async () => clipboard.writeText(await getLanPerformUrl()),
+          click: async () => clipboard.writeText(await getLanUrl('/perform')),
         },
         {
           label: 'Open in Default Browser',
@@ -200,25 +240,44 @@ function buildAppMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
+function refreshTrayMenu() {
+  if (!tray) return;
+  const menu = Menu.buildFromTemplate([
+    { label: 'Open Studio Editor', click: () => navigateTo('/studio') },
+    { label: 'Open HeadRush Classic', click: () => navigateTo('/classic') },
+    { label: 'Open Performance Mode', click: () => navigateTo('/perform') },
+    { type: 'separator' },
+    {
+      label: 'Default Startup View',
+      submenu: [
+        { label: 'Studio Editor', type: 'radio', checked: defaultView === 'studio', click: () => setDefaultView('studio') },
+        { label: 'HeadRush Classic', type: 'radio', checked: defaultView === 'classic', click: () => setDefaultView('classic') },
+        { label: 'Performance Mode', type: 'radio', checked: defaultView === 'perform', click: () => setDefaultView('perform') },
+      ],
+    },
+    { type: 'separator' },
+    {
+      label: 'Copy LAN Classic URL',
+      click: async () => clipboard.writeText(await getLanUrl('/classic')),
+    },
+    {
+      label: 'Copy LAN Perform URL',
+      click: async () => clipboard.writeText(await getLanUrl('/perform')),
+    },
+    { label: 'Open in Browser', click: () => shell.openExternal(baseUrl) },
+    { type: 'separator' },
+    { label: 'Quit HeadRush Control', click: () => app.quit() },
+  ]);
+  tray.setContextMenu(menu);
+}
+
 function createTray() {
   try {
     const raw = nativeImage.createFromPath(uiIconPath('icon-192.png'));
     const icon = raw.resize({ width: process.platform === 'darwin' ? 18 : 16, height: process.platform === 'darwin' ? 18 : 16 });
     tray = new Tray(icon);
     tray.setToolTip('HeadRush Control');
-    const menu = Menu.buildFromTemplate([
-      { label: 'Open Editor', click: () => navigateTo('/') },
-      { label: 'Open Performance Mode', click: () => navigateTo('/perform') },
-      { type: 'separator' },
-      {
-        label: 'Copy LAN Perform URL',
-        click: async () => clipboard.writeText(await getLanPerformUrl()),
-      },
-      { label: 'Open in Browser', click: () => shell.openExternal(baseUrl) },
-      { type: 'separator' },
-      { label: 'Quit HeadRush Control', click: () => app.quit() },
-    ]);
-    tray.setContextMenu(menu);
+    refreshTrayMenu();
     tray.on('double-click', () => navigateTo('/'));
   } catch (err) {
     console.warn('Tray unavailable:', err.message);
@@ -263,8 +322,9 @@ function createWindow(pathname = '/') {
 
 app.whenReady().then(async () => {
   setupPermissions();
-  buildAppMenu();
   await ensureBridge();
+  await loadDefaultView();
+  buildAppMenu();
   createTray();
   createWindow('/');
 

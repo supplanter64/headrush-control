@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="HeadRush Remote">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="/icon.svg">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <title>HeadRush Classic</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="classic.css">
+</head>
+<body class="hr-classic">
+  <!-- Global 40px Top Status & Undo Bar -->
+  <header class="hr-topbar">
+    <div class="hr-topbar-left">
+      <div class="undo-group hr-undo-group" role="group" aria-label="Undo, redo, compare, and history">
+        <button type="button" id="undoBtn" class="icon-btn" disabled title="Nothing to undo (⌘Z)" aria-label="Undo">↶</button>
+        <button type="button" id="redoBtn" class="icon-btn" disabled title="Nothing to redo (⇧⌘Z)" aria-label="Redo">↷</button>
+        <button type="button" id="compareBtn" class="compare-btn" disabled title="A/B Compare edited tone vs. saved original" aria-pressed="false">A/B</button>
+        <div class="pop-wrap">
+          <button type="button" id="historyBtn" class="icon-btn" title="Edit history" aria-label="Edit history">▾</button>
+          <div id="historyPop" class="popover history-pop" hidden></div>
+        </div>
+      </div>
+      <div class="hr-view-links">
+        <a href="/perform" class="hr-top-link" title="Performance Mode">Perform</a>
+        <a href="/studio" class="hr-top-link" title="HeadRush Control Studio Editor">Studio</a>
+      </div>
+    </div>
+
+    <div class="hr-topbar-right">
+      <div class="pop-wrap">
+        <button type="button" id="tempoBtn" class="hr-tempo-chip" title="Tap or set tempo">
+          <span class="tempo-led" id="tempoLed" aria-hidden="true"></span>
+          <span id="tempo">—</span>
+        </button>
+      </div>
+      <div class="pop-wrap">
+        <button type="button" id="conn" class="hr-unit-pill conn off" title="Unit connection, LAN QR &amp; switcher">
+          <span class="dot"></span>
+          <span id="connText">Connecting</span>
+          <span class="hr-cpu-wrap" id="cpuWrap" hidden title="Unit DSP CPU usage">
+            <span class="hr-cpu-bar"><span class="hr-cpu-fill" id="cpuFill"></span></span>
+            <span id="cpuPct">—</span>
+          </span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace Shell: Left Icon Sidebar + Center Signal Chain + Right Split Editor -->
+  <div class="hr-shell">
+    <!-- Left Vertical Navigation Sidebar (84px desktop, bottom bar on phone) -->
+    <aside class="hr-sidebar" aria-label="Primary navigation">
+      <div class="hr-brand" title="HeadRush Control — Classic Remote">
+        <svg viewBox="0 0 28 36" width="24" height="30" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+          <path d="M7 4v28M21 4v28M7 18h14"/>
+          <circle cx="7" cy="4" r="1.5" fill="currentColor" stroke="none"/>
+          <circle cx="21" cy="32" r="1.5" fill="currentColor" stroke="none"/>
+        </svg>
+      </div>
+
+      <nav class="hr-nav-main" aria-label="Main views">
+        <button type="button" class="hr-side-btn active" id="navRig" data-nav="rig">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="5" y="2.5" width="14" height="19" rx="2.5"/>
+            <circle cx="9.5" cy="7.5" r="1.3"/><circle cx="14.5" cy="7.5" r="1.3"/>
+            <rect x="8.5" y="13.5" width="7" height="4.5" rx="1"/>
+          </svg>
+          <span>Edit Rig</span>
+        </button>
+        <button type="button" class="hr-side-btn" id="navSetlist" data-nav="setlist">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2"/>
+            <rect x="9" y="3" width="6" height="4" rx="1"/>
+            <path d="M9 12h6M9 16h4"/>
+          </svg>
+          <span>Setlist</span>
+        </button>
+        <button type="button" class="hr-side-btn" id="navDrums" data-nav="drums">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <ellipse cx="12" cy="8" rx="7.5" ry="3.2"/>
+            <path d="M4.5 8v8c0 1.8 3.4 3.2 7.5 3.2s7.5-1.4 7.5-3.2V8"/>
+            <path d="M8 10.8v7.6M16 10.8v7.6"/>
+          </svg>
+          <span>Drums</span>
+        </button>
+        <button type="button" class="hr-side-btn hr-mob-only" id="navAssignMob" data-nav="assign">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="5" width="18" height="14" rx="2.5"/>
+            <circle cx="8" cy="12" r="1.8"/><circle cx="16" cy="12" r="1.8"/>
+          </svg>
+          <span>Assign</span>
+        </button>
+        <button type="button" class="hr-side-btn hr-mob-only" id="navSettingsMob" data-nav="settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06a1.65 1.65 0 001.82.33h.08a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82v.08a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/>
+          </svg>
+          <span>Settings</span>
+        </button>
+      </nav>
+
+      <div class="hr-side-spacer"></div>
+
+      <div class="hr-nav-utils" aria-label="Utilities">
+        <button type="button" class="hr-util-btn" id="tunerBtn" title="Chromatic Tuner (T)" aria-label="Tuner">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 3v8a3 3 0 006 0V3M12 14v7"/>
+          </svg>
+        </button>
+        <div class="pop-wrap">
+          <button type="button" class="hr-util-btn" id="eqBtn" title="Global EQ (Main &amp; Amp Out)" aria-label="Global EQ">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 16c3 0 3.5-8 6.5-8s3.5 10 6.5 10 3-8 5-8"/>
+            </svg>
+          </button>
+        </div>
+        <div class="pop-wrap" hidden>
+          <button type="button" class="hr-util-btn" id="micBtn" title="Mic &amp; Vocal Dry Out" aria-label="Mic Dry Out">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3M9 21h6"/>
+            </svg>
+          </button>
+        </div>
+        <button type="button" class="hr-util-btn" id="settingsBtn" title="Global Settings" aria-label="Global Settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06a1.65 1.65 0 001.82.33h.08a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82v.08a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/>
+          </svg>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Primary Content Area -->
+    <div class="hr-workspace" id="hrWorkspace">
+      <!-- Center Rig Area (Sub-header + Obsidian Signal Chain Canvas + Rig List Drawer) -->
+      <section class="hr-center" id="hrCenter" aria-label="Rig signal chain">
+        <!-- Rig Sub-Header (52px) -->
+        <div class="hr-rig-bar">
+          <button type="button" class="hr-expander-btn" id="openRigs" title="Browse rigs &amp; setlists" aria-label="Open rig list">
+            <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+              <path d="M3 5h9M3 10h9M3 15h9M15 7l3 3-3 3"/>
+            </svg>
+          </button>
+
+          <div class="hr-rig-nav">
+            <button type="button" class="hr-chev-btn" id="prevRig" title="Previous rig (←)" aria-label="Previous rig">‹</button>
+            <button type="button" class="hr-rig-title-btn" id="rigTitleBtn" title="Click to browse rigs">
+              <span id="rigName">—</span><span id="dirty" class="hr-dirty-star" hidden> *</span>
+            </button>
+            <button type="button" class="hr-chev-btn" id="nextRig" title="Next rig (→)" aria-label="Next rig">›</button>
+          </div>
+
+          <div class="hr-rig-actions">
+            <button type="button" class="hr-btn" id="btnNewRig" title="Create new empty rig">+ New</button>
+            <button type="button" class="hr-btn" id="btnAssign" title="Hardware Assign (Footswitches, Pedals, Ext Amp, MIDI)">
+              <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6">
+                <rect x="3" y="4" width="14" height="12" rx="2"/><circle cx="7.5" cy="10" r="1.5"/><circle cx="12.5" cy="10" r="1.5"/>
+              </svg>
+              <span>Assign</span>
+            </button>
+            <button type="button" class="hr-btn hr-btn-save" id="saveRig" title="Save rig">
+              <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
+                <path d="M4 3h9l3 3v11H4V3z"/><path d="M7 3v5h6V3M7 17v-5h6v5"/>
+              </svg>
+              <span>Save</span>
+            </button>
+            <div class="pop-wrap">
+              <button type="button" class="hr-btn hr-btn-icon" id="rigMenuBtn" title="Save as, rename, export/import &amp; delete rig" aria-label="More rig actions">⋯</button>
+              <div id="rigMenu" class="preset-menu rig-menu" hidden>
+                <button type="button" id="actSaveAs">Save rig as…</button>
+                <button type="button" id="actRenameRig">Rename rig…</button>
+                <div class="menu-sep"></div>
+                <button type="button" id="actExportRig">Export rig (.json)</button>
+                <button type="button" id="actImportRig">Import rig snapshot…</button>
+                <div class="menu-sep"></div>
+                <button type="button" id="actDeleteRig" class="danger">Delete rig…</button>
+              </div>
+            </div>
+            <input id="importRigInput" type="file" accept=".json,application/json" hidden>
+          </div>
+        </div>
+
+        <!-- Obsidian Signal Chain Canvas -->
+        <div class="hr-canvas-stage">
+          <div class="hr-canvas-float">
+            <div class="hr-zoom-group" role="group" aria-label="Signal chain zoom">
+              <button type="button" class="hr-zoom-btn" id="zoomOutBtn" title="Zoom out (-)" aria-label="Zoom out">−</button>
+              <button type="button" class="hr-zoom-val" id="zoomResetBtn" title="Reset zoom to 100% (0)">100%</button>
+              <button type="button" class="hr-zoom-btn" id="zoomInBtn" title="Zoom in (+)" aria-label="Zoom in">+</button>
+              <button type="button" class="hr-zoom-fit" id="zoomFitBtn" title="Fit entire chain in view">Fit</button>
+            </div>
+            <button type="button" class="hr-pill-toggle" id="btnMicQuick" hidden title="Mic &amp; Vocal Dry Out">MIC</button>
+            <button type="button" class="hr-pill-toggle" id="btnReorder" title="Touch-friendly slot reorder mode" aria-pressed="false">MOVE</button>
+            <button type="button" class="hr-pill-toggle hr-path-btn" id="routingBtn" title="Signal Path routing" aria-label="Signal path">
+              <svg viewBox="0 0 24 16" width="22" height="14" fill="currentColor">
+                <rect x="1" y="1" width="4" height="4" rx="1"/><rect x="7" y="1" width="4" height="4" rx="1"/><rect x="13" y="1" width="4" height="4" rx="1"/><rect x="19" y="1" width="4" height="4" rx="1"/>
+                <rect x="1" y="6" width="4" height="4" rx="1"/><rect x="7" y="6" width="4" height="4" rx="1"/><rect x="13" y="6" width="4" height="4" rx="1"/><rect x="19" y="6" width="4" height="4" rx="1"/>
+                <rect x="1" y="11" width="4" height="4" rx="1"/><rect x="7" y="11" width="4" height="4" rx="1"/><rect x="13" y="11" width="4" height="4" rx="1"/><rect x="19" y="11" width="4" height="4" rx="1"/>
+              </svg>
+            </button>
+          </div>
+
+          <div class="hr-board-scroll" id="hrBoardScroll">
+            <div class="hr-board" id="hrBoard" aria-label="Signal chain"></div>
+          </div>
+
+          <!-- Mobile-only quick utility pills below board -->
+          <div class="hr-mob-utils">
+            <button type="button" class="hr-btn" id="mobTunerBtn">Tuner</button>
+            <button type="button" class="hr-btn" id="mobEqBtn">Global EQ</button>
+            <button type="button" class="hr-btn" id="mobMicBtn" hidden>Mic</button>
+          </div>
+        </div>
+
+        <!-- Slide-over Rig List Drawer (300px over left side of signal canvas, exact stock style) -->
+        <aside class="hr-rig-drawer" id="rigDrawer" hidden aria-label="Rig list">
+          <div class="hr-rig-drawer-head">
+            <select id="setlistSelect" class="hr-select" aria-label="Setlist"></select>
+            <button type="button" class="hr-x-btn" id="closeRigs" aria-label="Close rig list">×</button>
+          </div>
+          <div class="hr-rig-drawer-search">
+            <input id="rigSearch" type="search" placeholder="Search" autocomplete="off">
+          </div>
+          <ol id="rigList" class="hr-rig-list"></ol>
+        </aside>
+      </section>
+
+      <!-- Right Split Block Editor Panel (432px desktop, full-screen page on phone) -->
+      <aside class="hr-inspector" id="hrInspector" aria-label="Block editor">
+        <div class="hr-inspector-mob-head" id="inspectorMobHead">
+          <button type="button" class="hr-btn" id="inspectorBackBtn">← Signal Chain</button>
+          <div class="hr-mob-slot-strip" id="mobSlotStrip"></div>
+        </div>
+        <div class="hr-inspector-body" id="inspectorBody">
+          <div class="hr-empty-state">Choose a block</div>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Alternate Sidebar Pages (Setlist Manager / Drum Machine) -->
+    <section class="hr-subpage" id="pageSetlist" hidden aria-label="Setlists">
+      <div class="hr-subpage-head">
+        <h2>Setlists</h2>
+        <button type="button" class="hr-btn" data-go-rig>← Back to Rig</button>
+      </div>
+      <div id="setlistHost" class="hr-subpage-body"></div>
+    </section>
+
+    <section class="hr-subpage" id="pageDrums" hidden aria-label="Drum Machine">
+      <div class="hr-subpage-head">
+        <h2>Drum Machine</h2>
+        <button type="button" class="hr-btn" data-go-rig>← Back to Rig</button>
+      </div>
+      <div id="drumsHost" class="hr-subpage-body"></div>
+    </section>
+  </div>
+
+  <!-- Dedicated Screen: Signal Path Selector Modal -->
+  <div id="routingModal" class="hr-modal" hidden>
+    <div class="hr-modal-box hr-routing-modal">
+      <div class="hr-modal-head">
+        <h3>Signal Path</h3>
+        <button type="button" class="hr-x-btn" id="routingClose" aria-label="Close">×</button>
+      </div>
+      <div id="routingGrid" class="hr-routing-grid"></div>
+    </div>
+  </div>
+
+  <!-- Dedicated Screen: Model Selector (Select Effect — modal on desktop, full-screen page on phone) -->
+  <div id="selectModal" class="hr-modal" hidden>
+    <div class="hr-modal-box hr-select-modal">
+      <div class="hr-modal-head">
+        <div class="hr-modal-title-group">
+          <h3 id="selectModalTitle">Model selector</h3>
+          <span class="hr-modal-sub" id="selectModalSub"></span>
+        </div>
+        <div class="hr-select-head-tools">
+          <input id="selectSearch" type="search" class="hr-search-pill" placeholder="Search models…" autocomplete="off">
+          <div class="seg" id="selectFilterSeg" role="tablist">
+            <button type="button" data-tab="all" class="active">All</button>
+            <button type="button" data-tab="fav">★</button>
+            <button type="button" data-tab="recent">Recent</button>
+          </div>
+          <button type="button" class="hr-btn hr-btn-danger" id="selectRemoveBtn" hidden>Remove</button>
+          <button type="button" class="hr-x-btn" id="selectClose" aria-label="Close">×</button>
+        </div>
+      </div>
+      <div class="hr-select-body" id="selectBody" data-mob-step="cats">
+        <div class="hr-select-cats" id="selectCats"></div>
+        <div class="hr-select-models" id="selectModels"></div>
+        <div class="hr-select-presets" id="selectPresets"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Dedicated Screen: Effect EQ & Mix (modal on desktop, full-screen page on phone) -->
+  <div id="slotEqModal" class="hr-modal" hidden>
+    <div class="hr-modal-box hr-seq-modal" id="slotEqBox"></div>
+  </div>
+
+  <!-- Dedicated Screen: Hardware Assignment (modal on desktop, full-screen page on phone) -->
+  <div id="assignModal" class="hr-modal" hidden>
+    <div class="hr-modal-box hr-assign-modal">
+      <div class="hr-modal-head">
+        <h3>Hardware Assign</h3>
+        <button type="button" class="hr-x-btn" id="assignClose" aria-label="Close">×</button>
+      </div>
+      <div id="assignHost" class="hr-modal-scroll"></div>
+    </div>
+  </div>
+
+  <!-- Dedicated Screen: Global Settings (modal on desktop, full-screen page on phone) -->
+  <div id="settingsModal" class="hr-modal" hidden>
+    <div class="hr-modal-box hr-settings-modal">
+      <div class="hr-modal-head">
+        <h3>Global Settings</h3>
+        <button type="button" class="hr-x-btn" id="settingsClose" aria-label="Close">×</button>
+      </div>
+      <div class="hr-settings-prefs">
+        <div class="hr-pref-row">
+          <span class="hr-pref-lbl">Default landing page</span>
+          <div class="seg" id="defaultViewSeg" role="group" aria-label="Default landing page">
+            <button type="button" data-view="studio">Studio</button>
+            <button type="button" data-view="classic">Classic</button>
+            <button type="button" data-view="perform">Perform</button>
+          </div>
+        </div>
+        <label class="hr-pref-row hr-pref-chk">
+          <input type="checkbox" id="settingsShowArt">
+          <span>Show unit pedal artwork</span>
+        </label>
+      </div>
+      <div id="settingsHost" class="hr-modal-scroll"></div>
+    </div>
+  </div>
+
+  <!-- Unit File Browser Modal (NAM / IR / Clones / Reverbs) -->
+  <div id="fileModal" class="modal" hidden>
+    <div class="modal-box file-modal-box">
+      <div class="file-modal-head">
+        <h3 id="fileModalTitle">Choose file</h3>
+        <button type="button" class="close" id="fileModalClose" aria-label="Close">×</button>
+      </div>
+      <div id="fileTabs" class="seg file-tabs" role="tablist"></div>
+      <div id="fileBreadcrumbs" class="file-crumbs"></div>
+      <input id="fileFilter" type="search" placeholder="Filter files &amp; folders…" autocomplete="off">
+      <div id="fileList" class="file-browser-list"></div>
+      <div class="modal-actions">
+        <button type="button" id="fileClearBtn" class="danger">Clear file</button>
+        <button type="button" id="fileCancelBtn">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Full-Screen Chromatic Tuner -->
+  <div class="tuner" id="tuner" hidden>
+    <div class="tuner-note" id="tunerNote">—</div>
+    <div class="tuner-meter"><div class="tuner-center"></div><div class="tuner-needle" id="tunerNeedle"></div></div>
+    <div class="tuner-cents" id="tunerCents">play a string</div>
+    <div class="tuner-ref" id="tunerRef"></div>
+    <button type="button" class="tuner-close" id="tunerClose">Close tuner</button>
+  </div>
+
+  <!-- Confirm / Input Modal -->
+  <div id="modal" class="modal" hidden>
+    <div class="modal-box">
+      <h3 id="modalTitle"></h3>
+      <p id="modalText"></p>
+      <input id="modalInput" type="text" maxlength="200" autocomplete="off" hidden>
+      <p id="modalError" class="modal-error" hidden></p>
+      <div class="modal-actions" id="modalActions"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+  <script src="classic.js" type="module"></script>
+</body>
+</html>

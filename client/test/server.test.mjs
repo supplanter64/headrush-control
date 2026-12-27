@@ -397,6 +397,36 @@ describe('Bridge server API & validation paths', () => {
     const status = await api('/api/status');
     assert.equal(status.status, 200);
     assert.ok(Array.isArray(status.json.units));
+
+    const classicHtml = await fetch(`${baseUrl}/classic`);
+    assert.equal(classicHtml.status, 200);
+    assert.match(classicHtml.headers.get('content-type') ?? '', /text\/html/);
+    assert.match(await classicHtml.text(), /HeadRush Classic/);
+
+    // Default landing page preference API & root redirect
+    const prefs0 = await api('/api/ui-prefs');
+    assert.equal(prefs0.status, 200);
+    assert.equal(prefs0.json.defaultView, 'studio');
+
+    const badPref = await api('/api/ui-prefs', { defaultView: 'bogus' });
+    assert.equal(badPref.status, 400);
+
+    const setClassic = await api('/api/ui-prefs', { defaultView: 'classic' });
+    assert.equal(setClassic.status, 200);
+    assert.equal(setClassic.json.defaultView, 'classic');
+
+    const rootRedir = await fetch(`${baseUrl}/`, { redirect: 'manual' });
+    assert.equal(rootRedir.status, 302);
+    assert.equal(rootRedir.headers.get('location'), '/classic');
+
+    const studioExplicit = await fetch(`${baseUrl}/studio`);
+    assert.equal(studioExplicit.status, 200);
+    assert.match(await studioExplicit.text(), /HeadRush Control/);
+
+    // Reset back to default studio view
+    await api('/api/ui-prefs', { defaultView: 'studio' });
+    const rootOk = await fetch(`${baseUrl}/`, { redirect: 'manual' });
+    assert.equal(rootOk.status, 200);
   });
 
   it('transfers a rig cleanly from Core to a second mock Flex Prime unit, handling vocal routing fallback', async () => {

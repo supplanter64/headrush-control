@@ -120,7 +120,7 @@ export function initConnectionPanel({ button, toast, defaultQr = 'perform' }) {
   let discovered = [];
   let scanning = false;
   let switching = false;
-  let qrMode = defaultQr; // 'perform' | 'edit'
+  let qrMode = defaultQr; // 'perform' | 'classic' | 'edit'
   let manualDraft = '';
 
   const isUnitActive = (u, unit) => !!(unit?.host && (unit.host === u.host || unit.hostName === u.hostName));
@@ -400,7 +400,11 @@ export function initConnectionPanel({ button, toast, defaultQr = 'perform' }) {
         ...quickChips));
 
     // LAN / QR section
-    const qrList = qrMode === 'perform' ? bridge.performUrls : bridge.urls;
+    const qrList = qrMode === 'perform'
+      ? bridge.performUrls
+      : qrMode === 'classic'
+        ? (bridge.urls ?? []).map((u) => `${u.replace(/\/$/, '')}/classic`)
+        : bridge.urls;
     const primaryUrl = qrList?.[0] ?? null;
     let lanBody;
     if (!bridge.lanEnabled) {
@@ -425,6 +429,7 @@ export function initConnectionPanel({ button, toast, defaultQr = 'perform' }) {
         el('div', { class: 'lan-info' },
           el('div', { class: 'seg' },
             el('button', { class: qrMode === 'perform' ? 'active' : '', onclick: () => { qrMode = 'perform'; render(); } }, 'Perform'),
+            el('button', { class: qrMode === 'classic' ? 'active' : '', onclick: () => { qrMode = 'classic'; render(); } }, 'Classic'),
             el('button', { class: qrMode === 'edit' ? 'active' : '', onclick: () => { qrMode = 'edit'; render(); } }, 'Editor')),
           el('a', { class: 'lan-url', href: primaryUrl, target: '_blank', rel: 'noopener' }, primaryUrl),
           copyBtn,

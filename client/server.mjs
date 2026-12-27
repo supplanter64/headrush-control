@@ -21,6 +21,33 @@ const UI_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'ui');
 const DOCS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'docs');
 const DATA_DIR = process.env.HR_DATA_DIR || path.join(os.homedir(), '.config', 'headrush-control');
 const EQ_PRESETS_FILE = path.join(DATA_DIR, 'global-eq-presets.json');
+const UI_PREFS_FILE = path.join(DATA_DIR, 'ui-prefs.json');
+const VALID_VIEWS = new Set(['studio', 'classic', 'perform']);
+let cachedUiPrefs = null;
+
+async function readUiPrefs() {
+  if (cachedUiPrefs) return cachedUiPrefs;
+  try {
+    const raw = JSON.parse(await fs.readFile(UI_PREFS_FILE, 'utf8'));
+    const defaultView = VALID_VIEWS.has(raw?.defaultView) ? raw.defaultView : 'studio';
+    cachedUiPrefs = { defaultView };
+  } catch {
+    cachedUiPrefs = { defaultView: 'studio' };
+  }
+  return cachedUiPrefs;
+}
+
+async function writeUiPrefs(patch) {
+  const cur = await readUiPrefs();
+  if (patch?.defaultView !== undefined && !VALID_VIEWS.has(patch.defaultView)) {
+    throw Object.assign(new Error('defaultView must be studio, classic, or perform'), { status: 400 });
+  }
+  const next = { ...cur, ...(patch?.defaultView ? { defaultView: patch.defaultView } : {}) };
+  await fs.mkdir(DATA_DIR, { recursive: true });
+  await fs.writeFile(UI_PREFS_FILE, JSON.stringify(next, null, 2) + '\n', 'utf8');
+  cachedUiPrefs = next;
+  return next;
+}
 const hr = new HeadRush({ host: process.env.HR_HOST || undefined });
 const unitLabel = () => (hr.host ? (hr.hostName && hr.hostName !== hr.host ? `${hr.hostName} (${hr.host})` : hr.host) : null);
 
@@ -1577,6 +1604,8 @@ async function footswitchAssignView(n, f) {
     colour: f[`${prefix}MacroColour${n}`] ?? 0,
     doubleSwitch: f[`${prefix}SceneDoubleSwitch${n}`] ?? 0,
     pathSwitch: f[`${prefix}ScenePathSwitch${n}`] ?? 0,
+    extAmp: f[`${prefix}SceneExtAmp${n}`] ?? 0,
+    midiOut: f[`${prefix}SceneMIDIOut${n}`] ?? '--',
     slots: Array.from({ length: 14 }, (_, i) => {
       const s = i + 1;
       const effect = f[`${prefix}Scene${n}_${s}_Effect`] ?? '';
@@ -1642,11 +1671,80 @@ async function pedalAssignView(num) {
 }
 
 async function assignView() {
-  const [f, count, pedal1, pedal2, caps] = await Promise.all([
+  const [f, count, pedal1, pedal2, caps, rigPatch, rigsObj, tempoObj] = await Promise.all([
     hr.get(FS), footswitchCount(), pedalAssignView(1), pedalAssignView(2), capabilitiesView(),
+    hr.get(PATCH_RIG).catch(() => ({})),
+    hr.get(RIGS).catch(() => ({})),
+    hr.get('/Evil/Engine/Tempo').catch(() => ({})),
   ]);
   const switches = await Promise.all(Array.from({ length: count }, (_, i) => footswitchAssignView(i + 1, f)));
-  return { palette: PALETTE, count, banks: count === 10 ? 2 : 1, capabilities: caps, switches, pedals: [pedal1, pedal2] };
+  const tempoFromMaster = rigPatch.TempoFromMaster !== false;
+  const fixedTempoNorm = typeof rigPatch.Tempo === 'number' ? rigPatch.Tempo : (typeof tempoObj.Tempo === 'number' ? tempoObj.Tempo : 0.4285714);
+  const liveTempoNorm = typeof tempoObj.Tempo === 'number' ? tempoObj.Tempo : fixedTempoNorm;
+  return {
+    palette: PALETTE,
+    count,
+    banks: count === 10 ? 2 : 1,
+    capabilities: caps,
+    rig: {
+      tempoFromMaster,
+      fixedBpm: Math.round((30 + 210 * fixedTempoNorm) * 100) / 100,
+      liveBpm: Math.round((30 + 210 * liveTempoNorm) * 100) / 100,
+      color: rigsObj.loadedColor ?? 0,
+      progMidiCC: rigsObj.loadedProgMIDICC ?? -1,
+      extAmp: rigPatch.ExtAmp ?? 0,
+      midiOut: rigPatch.MIDIOut ?? '--',
+    },
+    switches,
+    pedals: [pedal1, pedal2],
+  };
+}
+
+async function footswitchOpsFor(n, mod) {
+  const count = await footswitchCount();
+  if (!Number.isInteger(n) || n < 1 || n > count) throw Object.assign(new Error(`footswitch must be 1–${count}`), { status: 400 });
+  if (!mod || mod === 'Unassigned') return { operations: [] };
+  const [ops, enabled] = await Promise.all([
+    hr.call(FS, 'operationList', [n - 1, String(mod)]).catch(() => []),
+    hr.call(FS, 'operationEnableList', [n - 1, String(mod)]).catch(() => []),
+  ]);
+  return { operations: (ops ?? []).map((label, i) => ({ label, disabled: enabled?.[i] === false })) };
+}
+
+async function pedalParamsFor(num, slot, mod) {
+  const p = PEDAL_PATHS[num];
+  if (!p) throw Object.assign(new Error('pedal must be 1 or 2'), { status: 400 });
+  if (!Number.isInteger(slot) || slot < 1 || slot > 4) throw Object.assign(new Error('slot must be 1–4'), { status: 400 });
+  if (!mod || mod === 'Unassigned') return { params: [] };
+  const params = await hr.call(p, 'paramList', [slot - 1, String(mod)]).catch(() => []);
+  return { params: params ?? [] };
+}
+
+async function updateRigAssign({ tempoFromMaster, fixedBpm, progMidiCC } = {}) {
+  const patchProps = {};
+  if (typeof tempoFromMaster === 'boolean') patchProps.TempoFromMaster = tempoFromMaster;
+  if (typeof fixedBpm === 'number' && Number.isFinite(fixedBpm)) {
+    const clamped = Math.max(30, Math.min(240, fixedBpm));
+    patchProps.Tempo = (clamped - 30) / 210;
+  }
+  if (Object.keys(patchProps).length) {
+    const prev = await hr.get(PATCH_RIG).catch(() => ({}));
+    await hr.setParams(PATCH_RIG, patchProps);
+    setEdited(true);
+    const before = Object.fromEntries(Object.keys(patchProps).map((k) => [k, prev[k]]));
+    recordHistory({
+      kind: 'props',
+      label: 'Rig Tempo settings',
+      coalesceKey: 'rig:tempo',
+      before: { path: PATCH_RIG, typed: before },
+      after: { path: PATCH_RIG, typed: patchProps },
+    });
+  }
+  if (typeof progMidiCC === 'number' && Number.isInteger(progMidiCC) && progMidiCC >= -1 && progMidiCC <= 127) {
+    await hr.set(RIGS, { loadedProgMIDICC: progMidiCC });
+    setEdited(true);
+  }
+  return assignView();
 }
 
 async function updateFootswitchAssign(n, props = {}, createState2 = false) {
@@ -1658,8 +1756,8 @@ async function updateFootswitchAssign(n, props = {}, createState2 = false) {
   }
   const typed = {};
   const strings = {};
-  const strAllow = new RegExp(`^(UserFootSwitchText${n}|Module${n}|Operation${n}|(State2)?Scene${n}Slot([1-9]|1[0-4])Preset)$`);
-  const intAllow = new RegExp(`^(ModeNew${n}|(State2)?MacroColour${n}|SceneNumberOfStates${n}|(State2)?Scene${n}_([1-9]|1[0-4])_Mode|(State2)?SceneDoubleSwitch${n}|(State2)?ScenePathSwitch${n})$`);
+  const strAllow = new RegExp(`^(UserFootSwitchText${n}|Module${n}|Operation${n}|(State2)?Scene${n}Slot([1-9]|1[0-4])Preset|(State2)?SceneMIDIOut${n})$`);
+  const intAllow = new RegExp(`^(ModeNew${n}|(State2)?MacroColour${n}|SceneNumberOfStates${n}|(State2)?Scene${n}_([1-9]|1[0-4])_Mode|(State2)?SceneDoubleSwitch${n}|(State2)?ScenePathSwitch${n}|(State2)?SceneExtAmp${n})$`);
   for (const [k, v] of Object.entries(props)) {
     if (strAllow.test(k)) {
       if (typeof v !== 'string') throw Object.assign(new Error(`${k} must be a string`), { status: 400 });
@@ -2419,6 +2517,10 @@ export const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/units/sync-setlist' && req.method === 'POST') {
       return json(res, 200, await syncSetlistBetweenUnits(await readBody(req)));
     }
+    if (url.pathname === '/api/ui-prefs') {
+      if (req.method === 'POST') return json(res, 200, await writeUiPrefs(await readBody(req)));
+      return json(res, 200, await readUiPrefs());
+    }
     if (url.pathname === '/api/status') return json(res, 200, await statusView());
     if (url.pathname === '/api/schema/diff') return json(res, 200, await schemaDiffView());
     if (url.pathname === '/api/schema/live') {
@@ -2507,6 +2609,15 @@ export const server = http.createServer(async (req, res) => {
       return json(res, 200, await deleteSetlist(await readBody(req)));
     }
     if (url.pathname === '/api/assign') return json(res, 200, await assignView());
+    if (url.pathname === '/api/assign/footswitch/ops') {
+      return json(res, 200, await footswitchOpsFor(Number(url.searchParams.get('n')), url.searchParams.get('module') ?? ''));
+    }
+    if (url.pathname === '/api/assign/pedal/params') {
+      return json(res, 200, await pedalParamsFor(Number(url.searchParams.get('pedal')), Number(url.searchParams.get('slot')), url.searchParams.get('module') ?? ''));
+    }
+    if (url.pathname === '/api/assign/rig' && req.method === 'POST') {
+      return json(res, 200, await updateRigAssign(await readBody(req)));
+    }
     if (url.pathname === '/api/assign/footswitch' && req.method === 'POST') {
       const { n, props, createState2 } = await readBody(req);
       return json(res, 200, await updateFootswitchAssign(Number(n), props, !!createState2));
@@ -2730,7 +2841,14 @@ export const server = http.createServer(async (req, res) => {
       res.writeHead(r.status, { 'Content-Type': r.headers.get('content-type') ?? 'image/webp', 'Cache-Control': 'max-age=86400' });
       return res.end(Buffer.from(await r.arrayBuffer()));
     }
-    const page = { '/': 'index.html', '/perform': 'perform.html' }[url.pathname];
+    if (url.pathname === '/') {
+      const { defaultView } = await readUiPrefs();
+      if (defaultView === 'classic' || defaultView === 'perform') {
+        res.writeHead(302, { Location: `/${defaultView}`, 'Cache-Control': 'no-store' });
+        return res.end();
+      }
+    }
+    const page = { '/': 'index.html', '/studio': 'index.html', '/perform': 'perform.html', '/classic': 'classic.html' }[url.pathname];
     const file = path.join(UI_DIR, page ?? path.normalize(url.pathname));
     if (!file.startsWith(UI_DIR)) return json(res, 404, { error: 'not found' });
     const data = await fs.readFile(file);

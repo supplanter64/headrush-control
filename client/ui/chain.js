@@ -191,6 +191,7 @@ export function renderChain(root, opts) {
     const w = n.kind === 'mix' ? 30 : IOW, h = n.kind === 'mix' ? 30 : IOH;
     const b = document.createElement('button');
     b.className = `node io ${n.kind} ${opts.selected === name ? 'selected' : ''}`;
+    b.dataset.name = name;
     b.style.cssText = `left:${px(n.cx - w / 2)};top:${py(n.cy - h / 2)};width:${px(w)};height:${py(h)}`;
     b.textContent = n.label ?? { in: 'IN', out: 'OUT', mix: 'MIX' }[n.kind];
     b.title = n.kind === 'mix' ? 'Merge: levels, pans and crossfade of paths A and B' : name;
@@ -234,6 +235,7 @@ export function renderChain(root, opts) {
     box.addEventListener('dblclick', (e) => { e.preventDefault(); opts.onToggle(s); });
     if (opts.onContextMenu) box.addEventListener('contextmenu', (e) => { e.preventDefault(); opts.onContextMenu(e, s); });
     box.dataset.slot = n.slot;
+    box.dataset.name = s.name;
     slotEls.set(n.slot, box);
     if (opts.onMove) box.addEventListener('pointerdown', (e) => startDrag(e, s, box));
     els.push(box);
