@@ -11,9 +11,13 @@ Standalone desktop app (macOS, Windows, Linux) and zero-dependency Node.js (22+)
 
 ## Screenshots
 
-| Desktop Editor | Performance Mode |
+| Studio Editor (Advanced) | HeadRush Classic Mode (`/classic`) |
 | --- | --- |
-| ![HeadRush Control Desktop Editor](docs/screenshots/editor-desktop.png) | ![HeadRush Control Performance Mode](docs/screenshots/perform-desktop.png) |
+| ![HeadRush Control Desktop Editor](docs/screenshots/editor-desktop.png) | ![HeadRush Classic Mode](docs/screenshots/classic-desktop.png) |
+
+| Studio Editor (Basic Mode) | Performance Mode (`/perform`) |
+| --- | --- |
+| ![HeadRush Control Basic Mode](docs/screenshots/editor-basic.png) | ![HeadRush Control Performance Mode](docs/screenshots/perform-desktop.png) |
 
 <details>
 <summary>Mobile Editor (Scrollable Signal Chain &amp; Touch Sliders)</summary>
@@ -45,12 +49,34 @@ Standalone desktop app (macOS, Windows, Linux) and zero-dependency Node.js (22+)
 
 For a double-click native window with built-in **Web MIDI** support, menu bar / system tray controls, and no Node.js installation required:
 
+#### macOS via Homebrew Cask (Recommended)
+
+```sh
+brew install --cask supplanter64/tap/headrush-control
+```
+
+To upgrade later:
+
+```sh
+brew upgrade --cask supplanter64/tap/headrush-control
+```
+
+> **macOS Gatekeeper Notice**: This project is built for macOS **without an Apple Developer Program subscription** (unsigned / ad-hoc signed), so **macOS Gatekeeper** will warn you on first launch when installing manually from a `.dmg`. Installing via the Homebrew Cask above automatically clears the quarantine flag (`xattr -cr`) during installation.
+
+#### Manual Installer Download (macOS / Windows / Linux)
+
 1. Download the latest installer for your OS from **[GitHub Releases](https://github.com/supplanter64/headrush-control/releases/latest)**:
    - **macOS (Apple Silicon)**: `HeadRush.Control-*-arm64.dmg`
    - **macOS (Intel)**: `HeadRush.Control-*.dmg`
    - **Windows**: `HeadRush.Control.Setup.*.exe` (installer) or `HeadRush.Control.*.exe` (portable)
    - **Linux**: `HeadRush.Control-*.AppImage`
-2. *First-launch note (unsigned community builds)*: On macOS, drag **HeadRush Control.app** into `~/Applications` (or `/Applications`). If Gatekeeper warns that the app is from an unidentified developer, open **System Settings → Privacy & Security → Open Anyway** (or run `xattr -dr com.apple.quarantine "$HOME/Applications/HeadRush Control.app"`). On Windows SmartScreen, click **More info → Run anyway**.
+2. **First-launch note (unsigned community builds)**:
+   - **macOS**: Because the app is not notarized with a paid Apple Developer subscription, **Gatekeeper** will display a warning (*"cannot be verified"* / *"unidentified developer"*). Drag **HeadRush Control.app** into `~/Applications` (or `/Applications`), then either clear the quarantine attribute in Terminal:
+     ```sh
+     xattr -cr "$HOME/Applications/HeadRush Control.app"
+     ```
+     *(replace `$HOME/Applications` with `/Applications` if you installed it system-wide)* — or open **System Settings → Privacy & Security → Open Anyway**.
+   - **Windows**: On Windows SmartScreen, click **More info → Run anyway**.
 
 Or build and install the desktop app locally to `~/Applications` from the isolated `desktop/` wrapper (the core repo stays zero-dependency):
 
@@ -114,6 +140,9 @@ HR_HOST=headrushflexprime.local PORT=8787 node client/server.mjs
 - **Tempo & Tap Tempo** (*Tempo*): BPM-synced pulsing visual beat LED, rolling-average Tap Tempo pad, `−1`/`+1` nudges, and direct BPM entry (`30–240 BPM`).
 - **Connection, 1-Click Unit Switcher, LAN QR & API Check** (*Live* indicator): Displays resolved unit hostname/IP, device model, live DSP CPU %, a **1-click header Unit Switcher** (`Core | Flex Prime`) shown automatically whenever 2+ units are online on Wi-Fi, manual host switcher, `Auto-discover`, `Scan LAN`, an in-browser **API Check** modal that diffs your live unit against the saved baseline after firmware updates, and a scannable SVG QR code for opening `/perform` or `/` on an iPad or phone.
 
+### HeadRush Classic (`/classic`)
+- **Familiar Hardware-Style Layout with Undo History & Mobile Support**: Clean-room recreation of the familiar HeadRush Remote Web Control workspace — featuring a left icon sidebar (`Edit Rig`, `Setlist`, `Drums`, `Tuner`, `Global EQ`, `Mic`, `Settings`), a zoomable 10-routing signal chain (`45%`–`225%` with `Fit`, pinch-zoom, and scrollbars), a split right-hand horizontal-slider Block Editor, dedicated **Model Selector**, **Effect EQ & Mix**, and layered **Hardware Assign & Scene Editor** dialogs — upgraded with **50-step Undo / Redo / A-B Compare History**, **Default Landing Page** switching (`Studio`, `Classic`, or `Performance`), and a phone/tablet responsive layout.
+
 ### Performance Mode (`/perform`)
 - Stage-ready layout with large rig title, next-rig preview, prev/next stepping (`←`/`→`), adaptive **6 / 8 / 10** footswitch/scene pads (with a **Bank A / Bank B / All** switcher on 10-switch Core units; keyboard shortcuts `1`–`9`, `0` for FS 10, `b` to cycle banks), automatic **Dual A / B** switcher bar (`A` key / MIDI) when a rig contains a Double/Switch block, customizable **Keys / Bluetooth Pedal & Web MIDI** foot-controller bindings (*Keys*, including Tap Tempo `Space`, AirTurn `PageUp`/`PageDown` preset, and MIDI Learn for CC/Note/PC controllers), pulsing BPM beat LED, full-screen chromatic **Tuner** (`t`), **Mic** (on Core/Prime), **Global EQ & Venue Presets**, **Drums**, **Tap Tempo**, Connection/QR/API Check popover, and Screen Wake Lock.
 
@@ -139,11 +168,16 @@ client/
   hr.mjs           # Read-only CLI explorer
   test/            # Zero-dependency Node.js offline unit & integration test suite
   ui/
-    index.html     # Editor view
-    perform.html   # Stage / tablet Performance view
-    app.js         # Editor logic, block controls, file browser, undo/redo, rig actions
+    index.html     # Studio Editor view (/ and /studio)
+    classic.html   # HeadRush Classic view (/classic)
+    perform.html   # Stage / tablet Performance view (/perform)
+    app.js         # Studio Editor logic, block controls, file browser, undo/redo, rig actions
+    classic.js     # HeadRush Classic UI controller, zoomable 10-routing chain & split inspector
+    classic-assign.js # Classic layered Hardware Assign, Scene Editor & MIDI Out dialogs
     chain.js       # 14-slot SVG signal chain & touch-safe drag-and-drop
-    assign.js      # Footswitches, Scenes, Expression Pedals, Ext Amp & MIDI Out editor
+    assign.js      # Studio Footswitches, Scenes, Expression Pedals, Ext Amp & MIDI Out editor
+    eq-graph.js    # Interactive biquad EQ curve & frequency/Q math
+    eq-modals.js   # Studio Global EQ & Per-Slot EQ/Mix modal dialogs
     setlists.js    # 3-column Setlist Manager
     settings.js    # Global Settings (Audio I/O matrix, General, Pedal, MIDI, Storage)
     sync.js        # Multi-unit Rig, Setlist & Resource (NAM/IR/Clones) Compare & Sync
