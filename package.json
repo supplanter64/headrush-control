@@ -13,6 +13,10 @@
     {
       "name": "James Cornett",
       "url": "https://github.com/supplanter64"
+    },
+    {
+      "name": "Gemini",
+      "url": "https://github.com/gemini-code-assist"
     }
   ],
   "description": "Zero-dependency Node.js client, local LAN bridge, CLI, and web UI for HeadRush Flex Prime, Core, and Prime processors",

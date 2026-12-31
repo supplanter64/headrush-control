@@ -259,7 +259,8 @@ npm test
 
 ## Contributors
 
-- **James Cornett** ([@supplanter64](https://github.com/supplanter64)) — Author and maintainer
+- **James Cornett** ([@supplanter64](https://github.com/supplanter64)) — Hardware testing, architecture direction, and project owner
+- **Google Gemini** ([@gemini-code-assist](https://github.com/gemini-code-assist)) — API reverse-engineering, bridge server, web UI, documentation, and test suite (built with Antigravity)
 
 ## Disclaimer & Trademarks
 
