@@ -194,6 +194,7 @@ export class HotspotManager {
     this._now = now;
     this._tickMs = tickMs;
     this._errorBackoffMs = errorBackoffMs;
+    this._settleMs = (platform === 'linux' && !execNmcli) ? 1500 : 0;
 
     this._config = { ...DEFAULT_HOTSPOT_CONFIG };
     this._supported = false;
@@ -205,6 +206,7 @@ export class HotspotManager {
 
     this._disconnectedSince = null;
     this._errorBackoffUntil = null;
+    this._manualStopCooldownUntil = null;
     this._manualStopRequested = false;
     this._appliedProfile = null; // { ssid, password, channel }
 
@@ -415,12 +417,45 @@ export class HotspotManager {
     return this._queryApIp(iface);
   }
 
+  async _listSavedWifiConnections() {
+    const res = await this._runNmcli(['-t', '-f', 'NAME,TYPE', 'connection', 'show']).catch(() => null);
+    if (!res?.ok) return [];
+    const out = [];
+    for (const rawLine of String(res.stdout ?? '').split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line) continue;
+      const idx = line.lastIndexOf(':');
+      if (idx <= 0) continue;
+      const name = line.slice(0, idx).replace(/\\:/g, ':').replace(/\\\\/g, '\\').trim();
+      const type = line.slice(idx + 1).trim().toLowerCase();
+      if ((type === '802-11-wireless' || type === 'wifi') && name && name !== HOTSPOT_CON_NAME) {
+        out.push(name);
+      }
+    }
+    return out;
+  }
+
   async _tearDownHotspot(iface) {
     await this._runNmcli(['connection', 'down', HOTSPOT_CON_NAME]).catch(() => {});
     await this._runNmcli(['connection', 'delete', HOTSPOT_CON_NAME]).catch(() => {});
     if (iface) {
+      // Allow Pi/brcmfmac Wi-Fi drivers to exit AP mode back to STA mode before scanning.
+      if (this._settleMs > 0) await new Promise((r) => setTimeout(r, this._settleMs));
       await this._runNmcli(['device', 'wifi', 'rescan', 'ifname', iface]).catch(() => {});
+      if (this._settleMs > 0) await new Promise((r) => setTimeout(r, this._settleMs));
       await this._runNmcli(['device', 'connect', iface]).catch(() => {});
+
+      // If autoconnect didn't immediately join a saved network, explicitly try saved Wi-Fi profiles.
+      try {
+        const after = await this._queryWifiStatus();
+        if (after.kind === 'disconnected') {
+          const saved = await this._listSavedWifiConnections();
+          for (const conName of saved) {
+            const up = await this._runNmcli(['connection', 'up', conName]).catch(() => null);
+            if (up?.ok) break;
+          }
+        }
+      } catch {}
     }
   }
 
@@ -497,21 +532,25 @@ export class HotspotManager {
       this._manualStopRequested = false;
       this._disconnectedSince = null;
       this._appliedProfile = null;
+      this._manualStopCooldownUntil = this._now() + Math.max(cfg.fallbackDelaySecs, 45) * 1000;
       if (wifi.kind === 'hotspot_active') {
         await this._tearDownHotspot(wifi.iface);
         // Re-check status after teardown attempt.
         try { wifi = await this._queryWifiStatus(); } catch {}
       }
+      if (wifi.kind === 'connected_client') {
+        this._manualStopCooldownUntil = null;
+      }
       this._setStatus({
         supported: true,
         active: false,
-        state: wifi.kind === 'connected_client' ? 'wifi_connected' : 'disabled',
+        state: wifi.kind === 'connected_client' ? 'wifi_connected' : (cfg.enabled ? 'waiting' : 'disabled'),
         interface: wifi.iface ?? null,
         connectedWifi: wifi.kind === 'connected_client' ? wifi.connection : null,
         apIp: null,
         apUrl: null,
         performUrl: null,
-        countdownSecs: null,
+        countdownSecs: wifi.kind === 'connected_client' ? null : (cfg.enabled ? Math.max(cfg.fallbackDelaySecs, 45) : null),
         lastError: null,
       });
       return this.status();
@@ -633,6 +672,24 @@ export class HotspotManager {
       return this.status();
     }
     this._errorBackoffUntil = null;
+
+    if (this._manualStopCooldownUntil && now < this._manualStopCooldownUntil) {
+      const rem = Math.max(1, Math.ceil((this._manualStopCooldownUntil - now) / 1000));
+      this._setStatus({
+        supported: true,
+        active: false,
+        state: 'waiting',
+        interface: wifi.iface,
+        connectedWifi: null,
+        apIp: null,
+        apUrl: null,
+        performUrl: null,
+        countdownSecs: rem,
+        lastError: null,
+      });
+      return this.status();
+    }
+    this._manualStopCooldownUntil = null;
 
     if (this._disconnectedSince === null) {
       this._disconnectedSince = now;
