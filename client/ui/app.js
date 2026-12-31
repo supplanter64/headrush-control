@@ -2144,6 +2144,7 @@ function connect() {
     connPanel.onUnitsEvent(discoveredUnits);
     syncTransferMenuButton();
   });
+  es.addEventListener('hotspot', (e) => connPanel.onHotspotEvent(JSON.parse(e.data)));
   es.addEventListener('device', (e) => {
     const d = JSON.parse(e.data);
     currentDeviceInfo = d;

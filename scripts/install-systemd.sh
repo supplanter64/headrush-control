@@ -3,6 +3,7 @@
 #
 # Run with sudo for a boot-time system service (recommended for headless Raspberry Pi / mini PC):
 #   sudo ./scripts/install-systemd.sh install
+#   sudo ./scripts/install-systemd.sh hotspot-perms   # optional: passwordless nmcli for offline AP fallback
 #   sudo ./scripts/install-systemd.sh status
 #   sudo ./scripts/install-systemd.sh logs
 #   sudo ./scripts/install-systemd.sh restart
@@ -11,7 +12,9 @@
 # Or run without sudo for a per-user systemd service (~/.config/systemd/user/):
 #   ./scripts/install-systemd.sh install
 #
-# Optional env vars respected at install time: PORT (default 8787), BIND (default 0.0.0.0), HR_HOST, NODE_BIN.
+# Optional env vars respected at install time:
+#   PORT (default 8787), BIND (default 0.0.0.0), HR_HOST, NODE_BIN,
+#   HOTSPOT_PERMS=1 (with sudo: also install /etc/sudoers.d/headrush-nmcli for standalone Wi-Fi AP).
 set -euo pipefail
 
 SERVICE="headrush-bridge"
@@ -36,6 +39,39 @@ else
   JOURNALCTL=(journalctl --user -u "${SERVICE}")
 fi
 UNIT_FILE="${UNIT_DIR}/${SERVICE}.service"
+SUDOERS_FILE="/etc/sudoers.d/headrush-nmcli"
+
+install_hotspot_perms() {
+  if [[ "${EUID}" -ne 0 ]]; then
+    echo "error: configuring passwordless nmcli requires sudo: sudo $0 hotspot-perms" >&2
+    exit 1
+  fi
+  local nmcli_path
+  nmcli_path="$(command -v nmcli 2>/dev/null || true)"
+  if [[ -z "${nmcli_path}" ]]; then
+    echo "warning: nmcli (NetworkManager) not found in PATH; skipping ${SUDOERS_FILE}." >&2
+    return 0
+  fi
+  if [[ "${RUN_USER}" == "root" ]]; then
+    echo "Service runs as root; no sudoers entry needed for ${nmcli_path}."
+    return 0
+  fi
+  local tmp
+  tmp="$(mktemp)"
+  printf '# Allow HeadRush Control standalone Wi-Fi AP fallback to manage NetworkManager without a password\n%s ALL=(root) NOPASSWD: %s\n' "${RUN_USER}" "${nmcli_path}" > "${tmp}"
+  chmod 0440 "${tmp}"
+  if command -v visudo >/dev/null 2>&1; then
+    if ! visudo -cf "${tmp}" >/dev/null; then
+      rm -f "${tmp}"
+      echo "error: visudo validation failed; ${SUDOERS_FILE} was not modified." >&2
+      exit 1
+    fi
+  fi
+  mkdir -p /etc/sudoers.d
+  mv "${tmp}" "${SUDOERS_FILE}"
+  chown root:root "${SUDOERS_FILE}"
+  echo "Configured passwordless nmcli for ${RUN_USER} at ${SUDOERS_FILE} (${nmcli_path})."
+}
 
 find_node() {
   if [[ -n "${NODE_BIN:-}" && -x "${NODE_BIN}" ]]; then
@@ -114,11 +150,21 @@ EOF
   if [[ -n "${lan_ip}" ]]; then
     echo "  LAN:  http://${lan_ip}:${PORT:-8787}  (Perform: http://${lan_ip}:${PORT:-8787}/perform)"
   fi
+
+  if [[ "${HOTSPOT_PERMS:-0}" == "1" ]]; then
+    install_hotspot_perms
+  elif [[ "${MODE}" == "system" && "${RUN_USER}" != "root" ]] && command -v nmcli >/dev/null 2>&1 && [[ ! -f "${SUDOERS_FILE}" ]]; then
+    echo "  Tip:  Run 'sudo $0 hotspot-perms' (or reinstall with HOTSPOT_PERMS=1) to allow standalone Wi-Fi AP fallback."
+  fi
 }
 
 uninstall_service() {
   "${SYSTEMCTL[@]}" disable --now "${SERVICE}.service" 2>/dev/null || true
   rm -f "${UNIT_FILE}"
+  if [[ "${EUID}" -eq 0 && -f "${SUDOERS_FILE}" ]]; then
+    rm -f "${SUDOERS_FILE}"
+    echo "Removed ${SUDOERS_FILE}."
+  fi
   "${SYSTEMCTL[@]}" daemon-reload
   echo "Uninstalled ${SERVICE}.service (${MODE} mode)."
 }
@@ -126,6 +172,9 @@ uninstall_service() {
 case "${cmd}" in
   install)
     install_service
+    ;;
+  hotspot-perms)
+    install_hotspot_perms
     ;;
   uninstall)
     uninstall_service
@@ -141,7 +190,7 @@ case "${cmd}" in
     "${JOURNALCTL[@]}" -n 60 -f
     ;;
   *)
-    echo "usage: $0 [install|uninstall|restart|status|logs]" >&2
+    echo "usage: $0 [install|hotspot-perms|uninstall|restart|status|logs]" >&2
     exit 2
     ;;
 esac

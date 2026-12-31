@@ -302,6 +302,7 @@ function connect() {
   es.addEventListener('structure', () => { rigT = soon(loadRigs, rigT); fsT = soon(loadSwitches, fsT); stateT = soon(loadState, stateT); });
   es.addEventListener('edited', (e) => { S.edited = JSON.parse(e.data).edited; renderRig(); });
   es.addEventListener('units', (e) => connPanel.onUnitsEvent(JSON.parse(e.data)));
+  es.addEventListener('hotspot', (e) => connPanel.onHotspotEvent(JSON.parse(e.data)));
   es.addEventListener('device', (e) => {
     const d = JSON.parse(e.data);
     connPanel.onDeviceEvent(d);

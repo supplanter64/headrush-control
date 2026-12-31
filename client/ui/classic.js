@@ -2358,6 +2358,7 @@ function connect() {
   es.addEventListener('edited', (e) => { S.edited = JSON.parse(e.data).edited; renderHeader(); });
   es.addEventListener('history', (e) => { S.history = JSON.parse(e.data); renderHistoryControls(); });
   es.addEventListener('units', (e) => connPanel.onUnitsEvent(JSON.parse(e.data)));
+  es.addEventListener('hotspot', (e) => connPanel.onHotspotEvent(JSON.parse(e.data)));
   es.addEventListener('device', (e) => {
     const d = JSON.parse(e.data);
     connPanel.onDeviceEvent(d);

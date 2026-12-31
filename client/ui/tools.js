@@ -122,6 +122,14 @@ export function initConnectionPanel({ button, toast, defaultQr = 'perform' }) {
   let switching = false;
   let qrMode = defaultQr; // 'perform' | 'classic' | 'edit'
   let manualDraft = '';
+  let hotspotModal = null;
+
+  const apBadge = el('span', {
+    class: 'ap-badge',
+    hidden: '',
+    title: 'Standalone Wi-Fi hotspot active',
+  }, '📡 AP');
+  button.append(apBadge);
 
   const isUnitActive = (u, unit) => !!(unit?.host && (unit.host === u.host || unit.hostName === u.hostName));
 
@@ -151,9 +159,18 @@ export function initConnectionPanel({ button, toast, defaultQr = 'perform' }) {
     return (d.hostName || d.host).replace(/\.local$/, '');
   };
 
+  function updateApBadge(hs) {
+    const active = !!hs?.active;
+    apBadge.hidden = !active;
+    if (active) {
+      apBadge.title = `Standalone Wi-Fi "${hs.ssid || 'HeadRush'}" active (${hs.apIp || '10.42.0.1'})`;
+    }
+  }
+
   function updateButton(d) {
     if (!d) return;
-    button.className = `conn ${d.connected ? 'on' : 'off'}`;
+    button.classList.toggle('on', !!d.connected);
+    button.classList.toggle('off', !d.connected);
     const hostTag = shortHost(d);
     const label = d.connected ? (hostTag ? `Live · ${hostTag}` : 'Live') : 'Unit offline';
     const textEl = button.querySelector('#connText');
@@ -171,8 +188,10 @@ export function initConnectionPanel({ button, toast, defaultQr = 'perform' }) {
       if (Array.isArray(status.units) && status.units.length) discovered = status.units;
       if (!manualDraft && status.unit.mode === 'manual' && status.unit.host) manualDraft = status.unit.host;
       updateButton(status.unit);
+      updateApBadge(status.hotspot);
       renderSwitcher();
       if (!pop.hidden) render();
+      hotspotModal?.refreshLive?.();
     } catch {}
   }
 
@@ -210,6 +229,336 @@ export function initConnectionPanel({ button, toast, defaultQr = 'perform' }) {
       scanning = false;
       render();
     }
+  }
+
+  const escapeWifiQr = (s) => String(s ?? '').replace(/([\\;,"\\:])/g, '\\$1');
+  const buildWifiQrPayload = (ssid, pass) => (pass
+    ? `WIFI:T:WPA;S:${escapeWifiQr(ssid)};P:${escapeWifiQr(pass)};;`
+    : `WIFI:T:nopass;S:${escapeWifiQr(ssid)};;`);
+
+  function hotspotSummary(hs, cfg) {
+    if (!hs || !hs.supported) {
+      return {
+        pillClass: 'pill',
+        pillText: 'Linux only',
+        detail: 'Requires Linux NetworkManager with an AP-capable Wi-Fi adapter.',
+        bannerClass: 'hs-status',
+        bannerText: 'Unsupported on this host (requires Linux NetworkManager + AP-capable Wi-Fi).',
+      };
+    }
+    if (hs.active) {
+      const ip = hs.apIp || '10.42.0.1';
+      return {
+        pillClass: 'pill ok',
+        pillText: 'AP Active',
+        detail: `Broadcasting "${hs.ssid || cfg?.ssid || 'HeadRush'}" on ${ip}`,
+        bannerClass: 'hs-status ok',
+        bannerText: `ACTIVE · Broadcasting "${hs.ssid || cfg?.ssid || 'HeadRush'}" on ${hs.interface || 'Wi-Fi'} (${ip})`,
+      };
+    }
+    if (hs.state === 'wifi_connected') {
+      const net = hs.connectedWifi || 'Wi-Fi';
+      return hs.enabled
+        ? {
+          pillClass: 'pill ok',
+          pillText: 'Standby',
+          detail: `Connected to "${net}" — AP stays off while Wi-Fi is connected.`,
+          bannerClass: 'hs-status',
+          bannerText: `Standby · Connected to Wi-Fi "${net}" (${hs.interface || 'Wi-Fi'}) — hotspot stays off while Wi-Fi is connected.`,
+        }
+        : {
+          pillClass: 'pill',
+          pillText: 'Off',
+          detail: `Connected to "${net}". Standalone fallback is disabled.`,
+          bannerClass: 'hs-status',
+          bannerText: `Disabled · Connected to Wi-Fi "${net}" (${hs.interface || 'Wi-Fi'}).`,
+        };
+    }
+    if (hs.state === 'waiting') {
+      const secs = hs.countdownSecs ?? cfg?.fallbackDelaySecs ?? 20;
+      return {
+        pillClass: 'pill warn',
+        pillText: `Waiting ${secs}s`,
+        detail: `No Wi-Fi on ${hs.interface || 'adapter'} — AP activates in ${secs}s.`,
+        bannerClass: 'hs-status warn',
+        bannerText: `Waiting (${secs}s) · No Wi-Fi connected on ${hs.interface || 'Wi-Fi'} — hotspot will activate automatically if Wi-Fi stays disconnected.`,
+      };
+    }
+    if (hs.state === 'error') {
+      return {
+        pillClass: 'pill err',
+        pillText: 'Error',
+        detail: hs.lastError || 'Failed to start standalone Wi-Fi AP.',
+        bannerClass: 'hs-status err',
+        bannerText: `Error: ${hs.lastError || 'Failed to start standalone Wi-Fi AP'}`,
+      };
+    }
+    return {
+      pillClass: 'pill',
+      pillText: 'Off',
+      detail: 'Automatically starts an AP only when enabled and Wi-Fi is disconnected.',
+      bannerClass: 'hs-status',
+      bannerText: 'Disabled · Standalone Wi-Fi fallback is turned off.',
+    };
+  }
+
+  async function stopHotspotNow() {
+    try {
+      const r = await post('/api/network/hotspot/stop', {});
+      if (status && r.status) status.hotspot = r.status;
+      updateApBadge(r.status);
+      toast?.('Stopping hotspot & retrying Wi-Fi…', true);
+      refreshStatus();
+    } catch (e) {
+      toast?.(e.message);
+    }
+  }
+
+  async function openHotspotModal() {
+    let data;
+    try {
+      const r = await fetch('/api/network/hotspot');
+      if (r.ok) data = await r.json();
+    } catch {}
+    const cfg = data?.config ?? status?.hotspotConfig ?? {
+      enabled: false,
+      ssid: 'HeadRush',
+      password: 'headrush',
+      fallbackDelaySecs: 20,
+      channel: 6,
+    };
+    if (data?.status && status) status.hotspot = data.status;
+    if (data?.config && status) status.hotspotConfig = data.config;
+
+    const port = status?.bridge?.port ?? (Number(window.location.port) || 8787);
+    const stagePath = defaultQr === 'classic' ? '/classic' : '/perform';
+
+    const close = () => {
+      if (hotspotModal) {
+        hotspotModal.modal.remove();
+        hotspotModal = null;
+      }
+    };
+
+    const pill = el('span', { class: 'pill' }, '');
+    const statusBanner = el('div', { class: 'hs-status' }, '');
+    const errBox = el('div', { class: 'pop-err', hidden: '' }, '');
+
+    const enabledCb = el('input', { type: 'checkbox', id: 'hsEnabled' });
+    enabledCb.checked = !!cfg.enabled;
+
+    const ssidInput = el('input', {
+      type: 'text',
+      id: 'hsSsid',
+      maxlength: '32',
+      placeholder: 'HeadRush',
+      autocomplete: 'off',
+      spellcheck: 'false',
+    });
+    ssidInput.value = cfg.ssid || 'HeadRush';
+
+    const passInput = el('input', {
+      type: 'password',
+      id: 'hsPass',
+      maxlength: '63',
+      placeholder: 'headrush (blank = open)',
+      autocomplete: 'new-password',
+      spellcheck: 'false',
+    });
+    passInput.value = cfg.password ?? '';
+
+    const showBtn = el('button', {
+      type: 'button',
+      class: 'chip',
+      onclick: () => {
+        const showing = passInput.type === 'text';
+        passInput.type = showing ? 'password' : 'text';
+        showBtn.textContent = showing ? 'Show' : 'Hide';
+      },
+    }, 'Show');
+
+    const delayChoices = Array.from(new Set([10, 20, 30, 45, 60, Number(cfg.fallbackDelaySecs) || 20])).sort((a, b) => a - b);
+    const delaySel = el('select', { id: 'hsDelay' },
+      ...delayChoices.map((d) => {
+        const opt = el('option', { value: String(d) }, `${d} seconds`);
+        if (d === (Number(cfg.fallbackDelaySecs) || 20)) opt.selected = true;
+        return opt;
+      }));
+
+    const chanSel = el('select', { id: 'hsChan' },
+      ...[1, 6, 11].map((c) => {
+        const opt = el('option', { value: String(c) }, `Channel ${c}`);
+        if (c === (Number(cfg.channel) || 6)) opt.selected = true;
+        return opt;
+      }));
+
+    const qrBox = el('div', { class: 'qr-box' });
+    const qrSsidStrong = el('strong', {}, '');
+    const qrUrlCode = el('code', { class: 'hs-url-code' }, '');
+    const qrCard = el('div', { class: 'hs-qr-card' },
+      qrBox,
+      el('div', { class: 'hs-qr-info' },
+        el('div', { class: 'hs-qr-title' }, 'Stage Join QR (Wi-Fi)'),
+        el('div', { class: 'pop-hint' }, 'When the hotspot is active, scan with your iPad or phone camera to join ', qrSsidStrong, ', then open:'),
+        qrUrlCode));
+
+    function updateQrPreview() {
+      const liveSsid = ssidInput.value.trim() || 'HeadRush';
+      const livePass = passInput.value.trim();
+      const hs = status?.hotspot ?? data?.status;
+      const ip = hs?.apIp || '10.42.0.1';
+      qrSsidStrong.textContent = liveSsid;
+      qrUrlCode.textContent = `http://${ip}:${port}${stagePath}`;
+      try {
+        qrBox.innerHTML = qrSvg(buildWifiQrPayload(liveSsid, livePass));
+        qrCard.hidden = false;
+      } catch {
+        if (hs?.wifiQrSvg) {
+          qrBox.innerHTML = hs.wifiQrSvg;
+          qrCard.hidden = false;
+        } else {
+          qrCard.hidden = true;
+        }
+      }
+    }
+    ssidInput.addEventListener('input', updateQrPreview);
+    passInput.addEventListener('input', updateQrPreview);
+
+    const stopBtn = el('button', {
+      type: 'button',
+      class: 'hs-danger-btn',
+      hidden: '',
+      onclick: async () => {
+        stopBtn.disabled = true;
+        try {
+          await stopHotspotNow();
+          close();
+        } finally {
+          stopBtn.disabled = false;
+        }
+      },
+    }, 'Stop Hotspot & Retry Wi-Fi');
+
+    const saveBtn = el('button', {
+      type: 'button',
+      class: 'primary',
+      onclick: async () => {
+        errBox.hidden = true;
+        const enabled = enabledCb.checked;
+        const ssid = ssidInput.value.trim() || 'HeadRush';
+        const password = passInput.value.trim();
+        const fallbackDelaySecs = Number.parseInt(delaySel.value, 10) || 20;
+        const channel = Number.parseInt(chanSel.value, 10) || 6;
+        if (password.length > 0 && password.length < 8) {
+          errBox.textContent = 'WPA2 password must be at least 8 characters (or leave blank for an open network).';
+          errBox.hidden = false;
+          return;
+        }
+        saveBtn.disabled = true;
+        try {
+          const r = await post('/api/network/hotspot/config', {
+            enabled,
+            ssid,
+            password,
+            fallbackDelaySecs,
+            channel,
+          });
+          if (status) {
+            status.hotspot = r.status;
+            status.hotspotConfig = r.config;
+          }
+          updateApBadge(r.status);
+          if (!pop.hidden) render();
+          toast?.(enabled ? `Standalone Wi-Fi fallback enabled (${ssid})` : 'Standalone Wi-Fi fallback saved (disabled)', true);
+          close();
+        } catch (e) {
+          errBox.textContent = e.message;
+          errBox.hidden = false;
+        } finally {
+          saveBtn.disabled = false;
+        }
+      },
+    }, 'Save Settings');
+
+    function refreshLive() {
+      const hs = status?.hotspot ?? data?.status;
+      const curCfg = status?.hotspotConfig ?? cfg;
+      const info = hotspotSummary(hs, curCfg);
+      pill.className = info.pillClass;
+      pill.textContent = info.pillText;
+      statusBanner.className = info.bannerClass;
+      statusBanner.textContent = info.bannerText;
+      stopBtn.hidden = !hs?.active;
+      updateQrPreview();
+    }
+
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        document.removeEventListener('keydown', onKey);
+        close();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+
+    const modal = el('div', {
+      id: 'hotspotModal',
+      class: 'modal',
+      onclick: (e) => {
+        if (e.target === modal) {
+          document.removeEventListener('keydown', onKey);
+          close();
+        }
+      },
+    }, el('div', { class: 'modal-box hs-modal-box' },
+      el('div', { class: 'file-modal-head' },
+        el('div', { class: 'api-head-left' },
+          el('h3', {}, 'Standalone Wi-Fi Hotspot'),
+          pill),
+        el('button', {
+          class: 'close',
+          'aria-label': 'Close',
+          onclick: () => { document.removeEventListener('keydown', onKey); close(); },
+        }, '×')),
+      el('div', { class: 'hs-intro' },
+        'Automatically starts a standalone Wi-Fi Access Point (',
+        el('strong', {}, `10.42.0.1:${port}`),
+        ') ',
+        el('strong', {}, 'if and only if'),
+        ' enabled and ',
+        el('strong', {}, 'no regular Wi-Fi is connected'),
+        ' — ideal for controlling HeadRush from an iPad or phone at venues without Wi-Fi.'),
+      statusBanner,
+      errBox,
+      el('label', { class: 'hs-toggle-row' },
+        enabledCb,
+        el('span', {}, 'Enable Standalone Ad-Hoc Wi-Fi Fallback when offline')),
+      el('div', { class: 'hs-grid' },
+        el('label', { class: 'hs-field' },
+          el('span', { class: 'label' }, 'Hotspot Network Name (SSID)'),
+          ssidInput),
+        el('label', { class: 'hs-field' },
+          el('span', { class: 'label' }, 'WPA2 Password (8+, blank = Open)'),
+          el('div', { class: 'hs-pass-row' }, passInput, showBtn)),
+        el('label', { class: 'hs-field' },
+          el('span', { class: 'label' }, 'Offline Wait Delay'),
+          delaySel),
+        el('label', { class: 'hs-field' },
+          el('span', { class: 'label' }, '2.4 GHz Channel'),
+          chanSel)),
+      qrCard,
+      el('div', { class: 'hs-actions' },
+        el('div', {}, stopBtn),
+        el('div', { class: 'modal-actions' },
+          el('button', {
+            type: 'button',
+            onclick: () => { document.removeEventListener('keydown', onKey); close(); },
+          }, 'Cancel'),
+          saveBtn))));
+
+    if (hotspotModal) hotspotModal.modal.remove();
+    document.body.append(modal);
+    hotspotModal = { modal, refreshLive };
+    refreshLive();
   }
 
   let apiModal = null;
@@ -442,6 +791,24 @@ export function initConnectionPanel({ button, toast, defaultQr = 'perform' }) {
         el('span', { class: `pill ${bridge.lanEnabled && primaryUrl ? 'ok' : ''}` }, bridge.lanEnabled ? `:${bridge.port}` : 'Local only')),
       lanBody);
 
+    const hs = status.hotspot;
+    const hsCfg = status.hotspotConfig;
+    const hsInfo = hotspotSummary(hs, hsCfg);
+    const hotspotSection = el('div', { class: 'pop-section' },
+      el('div', { class: 'pop-head' },
+        el('span', { class: 'label' }, 'Standalone Wi-Fi (AP)'),
+        el('span', { class: hsInfo.pillClass }, hsInfo.pillText)),
+      el('div', { class: 'pop-note' }, hsInfo.detail),
+      el('div', { class: 'chip-row' },
+        el('button', {
+          class: `chip ${hs?.active || hsCfg?.enabled ? 'active' : ''}`,
+          onclick: () => { pop.hidden = true; openHotspotModal(); },
+        }, 'Standalone Wi-Fi…'),
+        hs?.active ? el('button', {
+          class: 'chip danger-chip',
+          onclick: () => { stopHotspotNow(); },
+        }, 'Stop AP & Retry Wi-Fi') : null));
+
     const curTheme = getTheme();
     const displaySection = el('div', { class: 'pop-section' },
       el('div', { class: 'pop-head' },
@@ -453,7 +820,7 @@ export function initConnectionPanel({ button, toast, defaultQr = 'perform' }) {
           onclick: () => { applyTheme(t); render(); toast?.(`Theme: ${THEME_LABELS[t]}`, true); },
         }, THEME_LABELS[t]))));
 
-    pop.replaceChildren(unitSection, displaySection, lanSection);
+    pop.replaceChildren(unitSection, displaySection, lanSection, hotspotSection);
   }
 
   onThemeChange(() => { if (!pop.hidden) render(); });
@@ -472,6 +839,15 @@ export function initConnectionPanel({ button, toast, defaultQr = 'perform' }) {
       discovered = units;
       renderSwitcher();
       if (!pop.hidden) render();
+    },
+    onHotspotEvent(hs) {
+      if (!hs || typeof hs !== 'object') return;
+      const prevActive = !!status?.hotspot?.active;
+      if (status) status.hotspot = hs;
+      updateApBadge(hs);
+      if (!pop.hidden) render();
+      hotspotModal?.refreshLive?.();
+      if (prevActive !== !!hs.active) refreshStatus();
     },
     refreshStatus,
   };

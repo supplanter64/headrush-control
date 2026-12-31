@@ -138,7 +138,7 @@ HR_HOST=headrushflexprime.local PORT=8787 node client/server.mjs
 - **Interactive Studio Global EQ & Venue Presets** (*EQ*, available in both Editor and Performance Mode): Full-screen parametric EQ studio modal for Main Out and Amp Out with draggable colored band nodes, exact `-3 dB` diamond Q side-handles, hover crosshair frequency/pitch-note/dB readout, `±12`/`±18`/`±24 dB` scale switcher, right-click Shelf/Cut toggle on bands 1 & 4, scroll-wheel & Shift-drag Q, Alt fine drag, click-to-type numeric values, A/B compare, Master Gain, Reset, and persistent **Venue Presets** (`Save…` / `Load` / `Delete`) stored locally on the bridge for 1-click switching between FOH, FRFR, and studio rooms.
 - **Drum Machine** (*Drums*): Play/Stop, Mute, Fill, Bridge, Outro, Accent, Style/Pattern/Kit selectors, Volume & Intensity sliders, Auto tempo / Count-in / Auto fill, and live bar/beat readout.
 - **Tempo & Tap Tempo** (*Tempo*): BPM-synced pulsing visual beat LED, rolling-average Tap Tempo pad, `−1`/`+1` nudges, and direct BPM entry (`30–240 BPM`).
-- **Connection, 1-Click Unit Switcher, LAN QR & API Check** (*Live* indicator): Displays resolved unit hostname/IP, device model, live DSP CPU %, a **1-click header Unit Switcher** (`Core | Flex Prime`) shown automatically whenever 2+ units are online on Wi-Fi, manual host switcher, `Auto-discover`, `Scan LAN`, an in-browser **API Check** modal that diffs your live unit against the saved baseline after firmware updates, and a scannable SVG QR code for opening `/perform` or `/` on an iPad or phone.
+- **Connection, 1-Click Unit Switcher, LAN QR, Standalone Wi-Fi AP & API Check** (*Live* indicator): Displays resolved unit hostname/IP, device model, live DSP CPU %, a **1-click header Unit Switcher** (`Core | Flex Prime`) shown automatically whenever 2+ units are online on Wi-Fi, manual host switcher, `Auto-discover`, `Scan LAN`, an in-browser **API Check** modal that diffs your live unit against the saved baseline after firmware updates, a scannable SVG QR code for opening `/perform` or `/` on an iPad or phone, and a **Standalone Wi-Fi…** modal for optional Linux offline AP fallback (`10.42.0.1:8787`, live `📡 AP` badge, and scannable `WIFI:` Join QR).
 
 ### HeadRush Classic (`/classic`)
 - **Familiar Hardware-Style Layout with Undo History & Mobile Support**: Clean-room recreation of the familiar HeadRush Remote Web Control workspace — featuring a left icon sidebar (`Edit Rig`, `Setlist`, `Drums`, `Tuner`, `Global EQ`, `Mic`, `Settings`), a zoomable 10-routing signal chain (`45%`–`225%` with `Fit`, pinch-zoom, and scrollbars), a split right-hand horizontal-slider Block Editor, dedicated **Model Selector**, **Effect EQ & Mix**, and layered **Hardware Assign & Scene Editor** dialogs — upgraded with **50-step Undo / Redo / A-B Compare History**, **Default Landing Page** switching (`Studio`, `Classic`, or `Performance`), and a phone/tablet responsive layout.
@@ -164,6 +164,7 @@ node client/hr.mjs watch [seconds]           # Stream live WebSocket notificatio
 client/
   hrclient.mjs     # HeadRush REST + WebSocket client with mDNS discovery & typed validation
   server.mjs       # Local HTTP/SSE bridge server (all browser traffic goes through here)
+  hotspot.mjs      # Optional Linux NetworkManager standalone Wi-Fi AP fallback (10.42.0.1)
   history.mjs      # Bounded 50-step coalescing Undo/Redo & A/B Compare engine
   hr.mjs           # Read-only CLI explorer
   test/            # Zero-dependency Node.js offline unit & integration test suite
@@ -229,6 +230,19 @@ sudo ./scripts/install-systemd.sh uninstall # stop & remove service
 ```
 
 *(Omit `sudo` to install as a per-user `systemd --user` service. Supports optional `PORT`, `BIND`, `HR_HOST`, and `NODE_BIN` environment variables at install time.)*
+
+#### Optional Standalone Wi-Fi Hotspot Fallback (Linux Offline Venues)
+
+On Linux hosts running **NetworkManager** (`nmcli`) with an AP-capable Wi-Fi adapter (Raspberry Pi, Intel/AMD mini PCs), HeadRush Control can optionally broadcast its own standalone Wi-Fi Access Point so your iPad, phone, and HeadRush unit can connect directly at gigs with no venue Wi-Fi:
+
+- **Strict Fallback Guard**: Off by default. Even when enabled, the hotspot (`headrush-hotspot`, `10.42.0.1/24`, `connection.autoconnect no`) activates **if and only if** no regular client Wi-Fi network is connected (or connecting) for the configured wait delay (default `20s`). While connected to your normal studio/venue Wi-Fi, the hotspot stays completely off in **Standby**.
+- **Configure in the UI**: Click the **Live / Unit** status button in Editor, Classic, or Performance Mode → **Standalone Wi-Fi…** to enable/disable fallback, set the SSID (default `HeadRush`), WPA2 password (default `headrush`, or blank for open), offline wait delay (`10–60s`), and 2.4 GHz channel (`1 / 6 / 11`), scan the built-in **Stage Join QR (`WIFI:`)**, or click **Stop Hotspot & Retry Wi-Fi** while active.
+- **Permissions for non-root `systemd` services**: If your bridge runs under a non-root user and Polkit blocks non-interactive `nmcli` changes, run the bundled helper (validates with `visudo` and writes `/etc/sudoers.d/headrush-nmcli`):
+  ```sh
+  sudo ./scripts/install-systemd.sh hotspot-perms
+  # or pass HOTSPOT_PERMS=1 during install:
+  HOTSPOT_PERMS=1 sudo ./scripts/install-systemd.sh install
+  ```
 
 ## API Documentation & Firmware Update Checks
 

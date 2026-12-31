@@ -12,6 +12,7 @@ import { HeadRush } from './hrclient.mjs';
 import { qrTerminal } from './ui/qr.js';
 import { extractSchema, diffSchemas } from '../scripts/api-snapshot.mjs';
 import { UndoHistory } from './history.mjs';
+import { HotspotManager } from './hotspot.mjs';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const BIND = process.env.BIND ?? '0.0.0.0'; // set BIND=127.0.0.1 for localhost-only
@@ -74,7 +75,12 @@ function lanAddresses() {
 
 function bridgeInfo() {
   const lanEnabled = activeBind === '0.0.0.0' || activeBind === '::';
-  const addrs = lanEnabled ? lanAddresses() : [];
+  let addrs = lanEnabled ? lanAddresses() : [];
+  const apIp = hotspot.activeApIp();
+  if (lanEnabled && apIp) {
+    const apIface = hotspot.status().interface || 'ap';
+    addrs = [{ name: apIface, address: apIp }, ...addrs.filter((a) => a.address !== apIp)];
+  }
   return {
     port: activePort,
     bind: activeBind,
@@ -96,6 +102,12 @@ const broadcast = (event, data) => {
     try { res.write(msg); } catch { clients.delete(res); }
   }
 };
+const hotspot = new HotspotManager({
+  dataDir: DATA_DIR,
+  getPort: () => activePort,
+  onChange: (st) => broadcast('hotspot', st),
+});
+const hotspotReady = hotspot.loadConfig().catch(() => {});
 setInterval(() => {
   for (const res of clients) {
     try { res.write(': ping\n\n'); } catch { clients.delete(res); }
@@ -1502,6 +1514,7 @@ async function duplicateSlotBlock(slot) {
 }
 
 async function statusView() {
+  await hotspotReady;
   const unit = hr.status();
   if (unit.connected) {
     const [rigs, cpu, caps] = await Promise.all([
@@ -1513,7 +1526,13 @@ async function statusView() {
     if (typeof cpu?.CPUTimeSmoothed?.real === 'number') unit.cpu = Math.round(cpu.CPUTimeSmoothed.real);
     if (caps) unit.capabilities = caps;
   }
-  return { unit, units: discoveredUnits, bridge: bridgeInfo() };
+  return {
+    unit,
+    units: discoveredUnits,
+    bridge: bridgeInfo(),
+    hotspot: hotspot.status(),
+    hotspotConfig: hotspot.config(),
+  };
 }
 
 function sanitizeHost(raw) {
@@ -2479,11 +2498,13 @@ export const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   try {
     if (url.pathname === '/events') {
+      await hotspotReady;
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
       res.write(`event: device\ndata: ${JSON.stringify(hr.status())}\n\n`);
       res.write(`event: units\ndata: ${JSON.stringify(discoveredUnits)}\n\n`);
       res.write(`event: edited\ndata: ${JSON.stringify({ edited })}\n\n`);
       res.write(`event: history\ndata: ${JSON.stringify(history.summary())}\n\n`);
+      res.write(`event: hotspot\ndata: ${JSON.stringify(hotspot.status())}\n\n`);
       clients.add(res);
       req.on('close', () => clients.delete(res));
       return;
@@ -2522,6 +2543,18 @@ export const server = http.createServer(async (req, res) => {
       return json(res, 200, await readUiPrefs());
     }
     if (url.pathname === '/api/status') return json(res, 200, await statusView());
+    if (url.pathname === '/api/network/hotspot') {
+      await hotspotReady;
+      return json(res, 200, { config: hotspot.config(), status: hotspot.status() });
+    }
+    if (url.pathname === '/api/network/hotspot/config' && req.method === 'POST') {
+      await hotspotReady;
+      return json(res, 200, await hotspot.saveConfig(await readBody(req)));
+    }
+    if (url.pathname === '/api/network/hotspot/stop' && req.method === 'POST') {
+      await hotspotReady;
+      return json(res, 200, { ok: true, status: await hotspot.requestStopAndRetryWifi() });
+    }
     if (url.pathname === '/api/schema/diff') return json(res, 200, await schemaDiffView());
     if (url.pathname === '/api/schema/live') {
       const { live, slug } = await liveSchemaInfo();
@@ -2871,6 +2904,7 @@ export function startServer({ port = PORT, bind = BIND, quiet = false } = {}) {
       server.removeListener('error', onError);
       const addr = server.address();
       activePort = typeof addr === 'object' && addr ? addr.port : port;
+      hotspot.start().catch((e) => console.error('hotspot:', e.message));
       const b = bridgeInfo();
       if (!quiet) {
         console.log(`HeadRush UI on http://localhost:${activePort}  (unit ${unitLabel() ?? `auto-discover: ${hr.candidates.join(', ')}`})`);
@@ -2890,6 +2924,7 @@ export function startServer({ port = PORT, bind = BIND, quiet = false } = {}) {
         bridgeInfo,
         close: () => new Promise((done) => {
           if (discoveryTimer) { clearInterval(discoveryTimer); discoveryTimer = null; }
+          hotspot.stop();
           hr.disconnect();
           for (const c of clients) { try { c.end(); } catch {} }
           clients.clear();
