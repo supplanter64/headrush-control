@@ -771,4 +771,21 @@ describe('Bridge server API & validation paths', () => {
     assert.equal(del.status, 200);
     assert.equal(del.json.presets.length, 0);
   });
+
+  it('exposes hostPower capability in /api/status and guards reboot/poweroff on non-Linux hosts', async () => {
+    const st = await api('/api/status');
+    assert.equal(st.status, 200);
+    assert.equal(typeof st.json.hostPower?.supported, 'boolean');
+    assert.equal(st.json.hostPower.supported, process.platform === 'linux');
+    assert.equal(typeof st.json.hostPower.hostname, 'string');
+
+    if (process.platform !== 'linux') {
+      const rb = await api('/api/system/host/reboot', {});
+      assert.equal(rb.status, 400);
+      assert.match(rb.json.error, /Linux/i);
+      const po = await api('/api/system/host/poweroff', {});
+      assert.equal(po.status, 400);
+      assert.match(po.json.error, /Linux/i);
+    }
+  });
 });

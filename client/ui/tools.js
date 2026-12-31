@@ -820,7 +820,90 @@ export function initConnectionPanel({ button, toast, defaultQr = 'perform' }) {
           onclick: () => { applyTheme(t); render(); toast?.(`Theme: ${THEME_LABELS[t]}`, true); },
         }, THEME_LABELS[t]))));
 
-    pop.replaceChildren(unitSection, displaySection, lanSection, hotspotSection);
+    const hp = status.hostPower;
+    const hostPowerSection = hp?.supported ? el('div', { class: 'pop-section' },
+      el('div', { class: 'pop-head' },
+        el('span', { class: 'label' }, 'Host Power'),
+        el('span', { class: 'pill' }, hp.hostname || 'Linux')),
+      el('div', { class: 'pop-note' }, 'Flushes filesystem buffers before restarting or powering off this Linux host safely.'),
+      el('div', { class: 'chip-row' },
+        el('button', {
+          type: 'button',
+          class: 'chip danger-chip',
+          onclick: () => { pop.hidden = true; confirmHostPower('reboot', hp.hostname); },
+        }, '↻ Restart Host'),
+        el('button', {
+          type: 'button',
+          class: 'chip danger-chip',
+          onclick: () => { pop.hidden = true; confirmHostPower('poweroff', hp.hostname); },
+        }, '⏻ Power Off Host'))) : null;
+
+    pop.replaceChildren(unitSection, displaySection, lanSection, hotspotSection, hostPowerSection);
+  }
+
+  let powerModal = null;
+  function confirmHostPower(action, hostname) {
+    const isReboot = action === 'reboot';
+    const hostLabel = hostname ? ` (${hostname})` : '';
+    if (!powerModal) {
+      const titleEl = el('h3', {});
+      const msgEl = el('div', { class: 'pop-note', style: 'margin:10px 0 14px;line-height:1.5' });
+      const errEl = el('div', { class: 'pop-err', hidden: '' });
+      const confirmBtn = el('button', { type: 'button', class: 'danger' });
+      const close = () => { modal.hidden = true; };
+      const modal = el('div', {
+        id: 'hostPowerModal',
+        class: 'modal',
+        hidden: '',
+        onclick: (e) => { if (e.target === modal) close(); },
+      }, el('div', { class: 'modal-box', style: 'width:min(440px,92vw)' },
+        el('div', { class: 'file-modal-head' },
+          titleEl,
+          el('button', { type: 'button', class: 'close', 'aria-label': 'Close', onclick: close }, '×')),
+        msgEl,
+        errEl,
+        el('div', { class: 'modal-actions' },
+          el('button', { type: 'button', onclick: close }, 'Cancel'),
+          confirmBtn)));
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !modal.hidden) close(); });
+      document.body.append(modal);
+      powerModal = { modal, titleEl, msgEl, errEl, confirmBtn, close };
+    }
+    powerModal.titleEl.textContent = isReboot ? `Restart Host${hostLabel}` : `Power Off Host${hostLabel}`;
+    powerModal.msgEl.textContent = isReboot
+      ? 'Safely flush filesystem buffers and restart this Linux host? The page will reconnect automatically once it finishes booting.'
+      : 'Safely flush filesystem buffers and power off this Linux host? Wait ~15 seconds for the activity LED to stop before unplugging power.';
+    powerModal.errEl.hidden = true;
+    powerModal.confirmBtn.disabled = false;
+    powerModal.confirmBtn.textContent = isReboot ? '↻ Restart Host' : '⏻ Power Off Host';
+    powerModal.confirmBtn.onclick = async () => {
+      powerModal.confirmBtn.disabled = true;
+      powerModal.errEl.hidden = true;
+      try {
+        await post(`/api/system/host/${action}`, {});
+        powerModal.close();
+        if (isReboot) {
+          toast?.('Restarting host safely… waiting for reconnect', true);
+          const deadline = Date.now() + 90_000;
+          await new Promise((r) => setTimeout(r, 8000));
+          while (Date.now() < deadline) {
+            try {
+              const r = await fetch('/api/status', { cache: 'no-store' });
+              if (r.ok) { location.reload(); return; }
+            } catch {}
+            await new Promise((r) => setTimeout(r, 1500));
+          }
+          toast?.('Host is still rebooting — reload once it is back online');
+        } else {
+          toast?.('Powering off host safely — wait ~15 s before unplugging power', true);
+        }
+      } catch (e) {
+        powerModal.errEl.textContent = e.message;
+        powerModal.errEl.hidden = false;
+        powerModal.confirmBtn.disabled = false;
+      }
+    };
+    powerModal.modal.hidden = false;
   }
 
   onThemeChange(() => { if (!pop.hidden) render(); });

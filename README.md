@@ -244,6 +244,18 @@ On Linux hosts running **NetworkManager** (`nmcli`) with an AP-capable Wi-Fi ada
   HOTSPOT_PERMS=1 sudo ./scripts/install-systemd.sh install
   ```
 
+#### Safe Headless Restart & Power Off (Linux Hosts)
+
+On Linux hosts (Raspberry Pi OS, Ubuntu Studio, mini PCs), clicking the **Live / Unit** status pill in Studio, Classic, or Performance Mode exposes **↻ Restart Host** and **⏻ Power Off Host** controls (automatically hidden on macOS and Windows). Before signaling `systemctl`, the bridge runs `sync` to flush filesystem buffers and protect the SD card/SSD.
+
+- **Raspberry Pi OS**: Works out of the box with passwordless `sudo`.
+- **Non-root Linux hosts without passwordless `sudo`**: Run the bundled helper (validates with `visudo` and writes `/etc/sudoers.d/headrush-power`):
+  ```sh
+  sudo ./scripts/install-systemd.sh power-perms
+  # or pass POWER_PERMS=1 during install:
+  POWER_PERMS=1 sudo ./scripts/install-systemd.sh install
+  ```
+
 ## API Documentation & Firmware Update Checks
 
 The full HeadRush HTTP/WebSocket API reference — comparing **Flex Prime (`HG12`)** and **Core (`HV01`)** — is saved in **[docs/HEADRUSH_API.md](docs/HEADRUSH_API.md)** alongside machine-readable JSON schemas (`docs/api-flexprime.json`, `docs/api-core.json`).

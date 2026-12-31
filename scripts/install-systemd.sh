@@ -40,6 +40,39 @@ else
 fi
 UNIT_FILE="${UNIT_DIR}/${SERVICE}.service"
 SUDOERS_FILE="/etc/sudoers.d/headrush-nmcli"
+POWER_SUDOERS_FILE="/etc/sudoers.d/headrush-power"
+
+install_power_perms() {
+  if [[ "${EUID}" -ne 0 ]]; then
+    echo "error: configuring passwordless reboot/poweroff requires sudo: sudo $0 power-perms" >&2
+    exit 1
+  fi
+  local systemctl_path
+  systemctl_path="$(command -v systemctl 2>/dev/null || true)"
+  if [[ -z "${systemctl_path}" ]]; then
+    echo "warning: systemctl not found in PATH; skipping ${POWER_SUDOERS_FILE}." >&2
+    return 0
+  fi
+  if [[ "${RUN_USER}" == "root" ]]; then
+    echo "Service runs as root; no sudoers entry needed for ${systemctl_path}."
+    return 0
+  fi
+  local tmp
+  tmp="$(mktemp)"
+  printf '# Allow HeadRush Control UI to safely restart or power off this Linux host without a password\n%s ALL=(root) NOPASSWD: %s poweroff, %s reboot\n' "${RUN_USER}" "${systemctl_path}" "${systemctl_path}" > "${tmp}"
+  chmod 0440 "${tmp}"
+  if command -v visudo >/dev/null 2>&1; then
+    if ! visudo -cf "${tmp}" >/dev/null; then
+      rm -f "${tmp}"
+      echo "error: visudo validation failed; ${POWER_SUDOERS_FILE} was not modified." >&2
+      exit 1
+    fi
+  fi
+  mkdir -p /etc/sudoers.d
+  mv "${tmp}" "${POWER_SUDOERS_FILE}"
+  chown root:root "${POWER_SUDOERS_FILE}"
+  echo "Configured passwordless reboot/poweroff for ${RUN_USER} at ${POWER_SUDOERS_FILE} (${systemctl_path})."
+}
 
 install_hotspot_perms() {
   if [[ "${EUID}" -ne 0 ]]; then
@@ -156,6 +189,11 @@ EOF
   elif [[ "${MODE}" == "system" && "${RUN_USER}" != "root" ]] && command -v nmcli >/dev/null 2>&1 && [[ ! -f "${SUDOERS_FILE}" ]]; then
     echo "  Tip:  Run 'sudo $0 hotspot-perms' (or reinstall with HOTSPOT_PERMS=1) to allow standalone Wi-Fi AP fallback."
   fi
+  if [[ "${POWER_PERMS:-0}" == "1" ]]; then
+    install_power_perms
+  elif [[ "${MODE}" == "system" && "${RUN_USER}" != "root" && ! -f "${POWER_SUDOERS_FILE}" ]]; then
+    echo "  Tip:  Run 'sudo $0 power-perms' (or reinstall with POWER_PERMS=1) to allow safe UI Restart/Power Off Host."
+  fi
 }
 
 uninstall_service() {
@@ -164,6 +202,10 @@ uninstall_service() {
   if [[ "${EUID}" -eq 0 && -f "${SUDOERS_FILE}" ]]; then
     rm -f "${SUDOERS_FILE}"
     echo "Removed ${SUDOERS_FILE}."
+  fi
+  if [[ "${EUID}" -eq 0 && -f "${POWER_SUDOERS_FILE}" ]]; then
+    rm -f "${POWER_SUDOERS_FILE}"
+    echo "Removed ${POWER_SUDOERS_FILE}."
   fi
   "${SYSTEMCTL[@]}" daemon-reload
   echo "Uninstalled ${SERVICE}.service (${MODE} mode)."
@@ -175,6 +217,9 @@ case "${cmd}" in
     ;;
   hotspot-perms)
     install_hotspot_perms
+    ;;
+  power-perms)
+    install_power_perms
     ;;
   uninstall)
     uninstall_service
@@ -190,7 +235,7 @@ case "${cmd}" in
     "${JOURNALCTL[@]}" -n 60 -f
     ;;
   *)
-    echo "usage: $0 [install|hotspot-perms|uninstall|restart|status|logs]" >&2
+    echo "usage: $0 [install|hotspot-perms|power-perms|uninstall|restart|status|logs]" >&2
     exit 2
     ;;
 esac

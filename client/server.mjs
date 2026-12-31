@@ -7,6 +7,7 @@ import http from 'node:http';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { HeadRush } from './hrclient.mjs';
 import { qrTerminal } from './ui/qr.js';
@@ -1532,7 +1533,44 @@ async function statusView() {
     bridge: bridgeInfo(),
     hotspot: hotspot.status(),
     hotspotConfig: hotspot.config(),
+    hostPower: hostPowerInfo(),
   };
+}
+
+function hostPowerInfo() {
+  return {
+    supported: process.platform === 'linux',
+    platform: process.platform,
+    hostname: os.hostname(),
+  };
+}
+
+function triggerHostPower(action) {
+  if (action !== 'reboot' && action !== 'poweroff') {
+    throw Object.assign(new Error('invalid host power action'), { status: 400 });
+  }
+  if (process.platform !== 'linux') {
+    throw Object.assign(new Error('Host restart/power off is only supported on Linux'), { status: 400 });
+  }
+  console.log(`[host-power] Initiating clean Linux host ${action} via UI request`);
+  setTimeout(() => {
+    try { spawnSync('sync', [], { stdio: 'ignore', timeout: 5000 }); } catch {}
+    const sbinBin = action === 'reboot' ? '/sbin/reboot' : '/sbin/poweroff';
+    const candidates = [
+      ['systemctl', [action]],
+      ['sudo', ['-n', 'systemctl', action]],
+      ['sudo', ['-n', sbinBin]],
+      ['loginctl', [action]],
+    ];
+    for (const [bin, args] of candidates) {
+      try {
+        const res = spawnSync(bin, args, { stdio: 'ignore', timeout: 5000 });
+        if (res.status === 0) return;
+      } catch {}
+    }
+    console.error(`[host-power] Unable to execute host ${action}: run 'sudo ./scripts/install-systemd.sh power-perms'`);
+  }, 250).unref();
+  return { ok: true, action };
 }
 
 function sanitizeHost(raw) {
@@ -2543,6 +2581,12 @@ export const server = http.createServer(async (req, res) => {
       return json(res, 200, await readUiPrefs());
     }
     if (url.pathname === '/api/status') return json(res, 200, await statusView());
+    if (url.pathname === '/api/system/host/reboot' && req.method === 'POST') {
+      return json(res, 200, triggerHostPower('reboot'));
+    }
+    if (url.pathname === '/api/system/host/poweroff' && req.method === 'POST') {
+      return json(res, 200, triggerHostPower('poweroff'));
+    }
     if (url.pathname === '/api/network/hotspot') {
       await hotspotReady;
       return json(res, 200, { config: hotspot.config(), status: hotspot.status() });
