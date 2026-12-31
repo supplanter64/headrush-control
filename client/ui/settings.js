@@ -27,8 +27,16 @@ const TABS = [
   ['midi', 'MIDI'],
 ];
 
-export function createSettingsController({ container, toast, onClose }) {
-  const st = { open: false, tab: 'audio', data: null };
+const CLASSIC_TABS = [
+  ['general', 'General'],
+  ['audio', 'Audio'],
+  ['midi', 'MIDI'],
+  ['pedal', 'Expression Pedal'],
+];
+
+export function createSettingsController({ container, toast, onClose, layout = 'studio', footerNode = null }) {
+  const isClassic = layout === 'classic';
+  const st = { open: false, tab: isClassic ? 'general' : 'audio', data: null };
   let reloadTimer = null;
   let pendingRefresh = false;
 
@@ -61,9 +69,14 @@ export function createSettingsController({ container, toast, onClose }) {
   async function open(tab = st.tab) {
     st.open = true;
     st.tab = tab;
-    container.replaceChildren(el('div', { class: 'empty' }, 'Loading global settings…'));
+    if (isClassic) renderClassicStatus('Loading global settings…');
+    else container.replaceChildren(el('div', { class: 'empty' }, 'Loading global settings…'));
     try { await load(); }
-    catch (e) { toast(e.message); container.replaceChildren(el('div', { class: 'empty' }, e.message)); }
+    catch (e) {
+      toast(e.message);
+      if (isClassic) renderClassicStatus(e.message);
+      else container.replaceChildren(el('div', { class: 'empty' }, e.message));
+    }
   }
 
   function close() {
@@ -155,8 +168,161 @@ export function createSettingsController({ container, toast, onClose }) {
     }));
   }
 
+  function renderClassicControl(section, c) {
+    if (c.kind === 'choice') {
+      const min = c.min ?? 0;
+      if (c.options.length === 2 && c.options.every((o) => String(o).length <= 12)) {
+        return el('div', { class: 'hr-gs-row' },
+          el('span', { class: 'hr-gs-lbl' }, c.label),
+          el('div', { class: 'hr-seg-pair' }, ...c.options.map((opt, i) => {
+            const val = min + i;
+            return el('button', {
+              type: 'button',
+              class: c.value === val ? 'active' : '',
+              onclick: () => save(section, { [c.key]: val }),
+            }, opt);
+          })));
+      }
+      const sel = el('select', { class: 'hr-param-select hr-gs-select', onchange: () => save(section, { [c.key]: +sel.value }) },
+        ...c.options.map((opt, i) => el('option', { value: String(min + i) }, opt)));
+      sel.value = String(c.value);
+      return el('div', { class: 'hr-gs-row' },
+        el('span', { class: 'hr-gs-lbl' }, c.label),
+        sel);
+    }
+    if (c.kind === 'toggle') {
+      const [offTxt, onTxt] = c.states ?? ['Off', 'On'];
+      const isSimpleOnOff = offTxt === 'Off' && onTxt === 'On';
+      if (isSimpleOnOff) {
+        return el('div', { class: 'hr-gs-row' },
+          el('span', { class: 'hr-gs-lbl' }, c.label),
+          el('button', {
+            type: 'button',
+            class: `hr-switch ${c.value ? 'on' : ''}`,
+            role: 'switch',
+            'aria-checked': String(!!c.value),
+            'aria-label': c.label,
+            onclick: () => save(section, { [c.key]: !c.value }),
+          }));
+      }
+      return el('div', { class: 'hr-gs-row' },
+        el('span', { class: 'hr-gs-lbl' }, c.label),
+        el('div', { class: 'hr-seg-pair' },
+          el('button', { type: 'button', class: !c.value ? 'active' : '', onclick: () => { if (c.value) save(section, { [c.key]: false }); } }, offTxt),
+          el('button', { type: 'button', class: c.value ? 'active' : '', onclick: () => { if (!c.value) save(section, { [c.key]: true }); } }, onTxt)));
+    }
+    if (c.kind === 'int') {
+      const inp = el('input', {
+        type: 'number', class: 'hr-gs-num', min: String(c.min), max: String(c.max), value: String(c.value),
+        onchange: () => save(section, { [c.key]: Math.round(Number(inp.value) || 0) }),
+      });
+      return el('div', { class: 'hr-gs-row' },
+        el('span', { class: 'hr-gs-lbl' }, c.label),
+        inp);
+    }
+    return null;
+  }
+
+  function renderClassicSection(sectionId) {
+    const sec = st.data.sections?.[sectionId];
+    if (!sec) return el('div', { class: 'hr-empty-state' }, 'No settings available.');
+
+    const groups = [];
+    const byGroup = new Map();
+    for (const c of sec.controls) {
+      let g = byGroup.get(c.group);
+      if (!g) { g = { name: c.group, flat: [], matrixRows: new Map(), cols: [] }; byGroup.set(c.group, g); groups.push(g); }
+      if (c.row && c.kind === 'toggle') {
+        if (!g.cols.includes(c.label)) g.cols.push(c.label);
+        if (!g.matrixRows.has(c.row)) g.matrixRows.set(c.row, new Map());
+        g.matrixRows.get(c.row).set(c.label, c);
+      } else {
+        g.flat.push(c);
+      }
+    }
+
+    return el('div', { class: 'hr-gs-cards' }, ...groups.map((g) => {
+      const kids = [el('div', { class: 'hr-gs-card-head' }, g.name)];
+      if (g.flat.length) {
+        kids.push(el('div', { class: 'hr-gs-rows' }, ...g.flat.map((c) => renderClassicControl(sectionId, c))));
+      }
+      if (g.matrixRows.size) {
+        const thead = el('tr', {}, el('th', {}, 'Source'), ...g.cols.map((col) => el('th', {}, col)));
+        const tbody = [...g.matrixRows.entries()].map(([rowName, colMap]) =>
+          el('tr', {},
+            el('td', { class: 'mx-row-name' }, rowName),
+            ...g.cols.map((col) => {
+              const c = colMap.get(col);
+              if (!c) return el('td', {}, '—');
+              const [offTxt, onTxt] = c.states ?? ['Off', 'On'];
+              return el('td', {}, el('button', {
+                type: 'button',
+                class: `hr-gs-mx-btn ${c.value ? 'active' : ''}`,
+                onclick: () => save(sectionId, { [c.key]: !c.value }),
+              }, c.value ? onTxt : offTxt));
+            })));
+        kids.push(el('div', { class: 'mx-wrap' }, el('table', { class: 'mx-table hr-gs-mx-table' }, el('thead', {}, thead), el('tbody', {}, ...tbody))));
+      }
+      return el('div', { class: 'hr-gs-card' }, ...kids);
+    }));
+  }
+
+  function renderClassicStatus(message) {
+    const activeTabMeta = CLASSIC_TABS.find(([id]) => id === st.tab) ?? CLASSIC_TABS[0];
+    const sidebar = el('nav', { class: 'hr-gs-sidebar', 'aria-label': 'Global Settings categories' },
+      el('div', { class: 'hr-gs-tabs' }, ...CLASSIC_TABS.map(([id, label]) =>
+        el('button', {
+          type: 'button',
+          class: `hr-gs-tab ${st.tab === id ? 'active' : ''}`,
+          'aria-current': st.tab === id ? 'page' : undefined,
+          onclick: () => { st.tab = id; renderClassicStatus(message); },
+        }, label))));
+    const pane = el('div', { class: 'hr-gs-pane' },
+      el('div', { class: 'hr-gs-pane-head' },
+        el('h4', {}, activeTabMeta[1]),
+        el('span', { class: 'hr-gs-pane-sub' }, message)),
+      el('div', { class: 'hr-gs-card' },
+        el('div', { class: 'hr-gs-rows' },
+          el('div', { class: 'hr-gs-row' }, el('span', { class: 'hr-gs-lbl', style: 'color:var(--hr-muted)' }, message)))),
+      st.tab === 'general' && footerNode ? footerNode : null);
+    container.replaceChildren(el('div', { class: 'hr-gs-shell' }, sidebar, pane));
+  }
+
+  function renderClassic() {
+    const model = st.data.capabilities?.modelName;
+    const storage = st.data.storage;
+    const pct = storage ? Math.min(100, Math.max(0, Math.round((storage.used ?? 0) * 100))) : null;
+    const activeTabMeta = CLASSIC_TABS.find(([id]) => id === st.tab) ?? CLASSIC_TABS[0];
+
+    const storageCard = storage?.text
+      ? el('div', { class: 'hr-gs-storage', title: storage.text },
+          el('div', { class: 'hr-gs-storage-meta' }, el('span', {}, 'Storage'), el('span', {}, storage.text)),
+          el('div', { class: 'hr-gs-storage-bar' }, el('div', { class: 'hr-gs-storage-fill', style: `width:${pct}%` })))
+      : null;
+
+    const sidebar = el('nav', { class: 'hr-gs-sidebar', 'aria-label': 'Global Settings categories' },
+      el('div', { class: 'hr-gs-tabs' }, ...CLASSIC_TABS.map(([id, label]) =>
+        el('button', {
+          type: 'button',
+          class: `hr-gs-tab ${st.tab === id ? 'active' : ''}`,
+          'aria-current': st.tab === id ? 'page' : undefined,
+          onclick: () => { st.tab = id; render(); },
+        }, label))),
+      el('div', { class: 'hr-gs-side-foot' }, storageCard));
+
+    const pane = el('div', { class: 'hr-gs-pane' },
+      el('div', { class: 'hr-gs-pane-head' },
+        el('h4', {}, activeTabMeta[1]),
+        el('span', { class: 'hr-gs-pane-sub' }, model ? `${model} · Saved automatically on unit` : 'Saved automatically on unit')),
+      renderClassicSection(st.tab),
+      st.tab === 'general' && footerNode ? footerNode : null);
+
+    container.replaceChildren(el('div', { class: 'hr-gs-shell' }, sidebar, pane));
+  }
+
   function render() {
     if (!st.open || !st.data) return;
+    if (isClassic) { renderClassic(); return; }
     const model = st.data.capabilities?.modelName;
     const storage = st.data.storage;
     const pct = storage ? Math.min(100, Math.max(0, Math.round((storage.used ?? 0) * 100))) : null;

@@ -2199,9 +2199,16 @@ const assignCtrl = createClassicAssignController({
   toast,
   onRigChanged: () => { refreshSoon(); loadRigsSoon(); },
 });
+const settingsAppPrefsNode = $('#settingsAppPrefs');
+if (settingsAppPrefsNode) {
+  settingsAppPrefsNode.hidden = false;
+  settingsAppPrefsNode.remove();
+}
 const settingsCtrl = createSettingsController({
   container: $('#settingsHost'),
   toast,
+  layout: 'classic',
+  footerNode: settingsAppPrefsNode,
   onClose: () => { $('#settingsModal').hidden = true; },
 });
 const setlistMgr = createSetlistManager({

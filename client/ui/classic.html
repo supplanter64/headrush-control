@@ -317,28 +317,31 @@
     </div>
   </div>
 
-  <!-- Dedicated Screen: Global Settings (modal on desktop, full-screen page on phone) -->
+  <!-- Dedicated Screen: Global Settings (stock left-sidebar modal on desktop, full-screen page on phone) -->
   <div id="settingsModal" class="hr-modal" hidden>
     <div class="hr-modal-box hr-settings-modal">
       <div class="hr-modal-head">
         <h3>Global Settings</h3>
         <button type="button" class="hr-x-btn" id="settingsClose" aria-label="Close">×</button>
       </div>
-      <div class="hr-settings-prefs">
-        <div class="hr-pref-row">
-          <span class="hr-pref-lbl">Default landing page</span>
-          <div class="seg" id="defaultViewSeg" role="group" aria-label="Default landing page">
-            <button type="button" data-view="studio">Studio</button>
-            <button type="button" data-view="classic">Classic</button>
-            <button type="button" data-view="perform">Perform</button>
+      <div id="settingsAppPrefs" class="hr-gs-card hr-gs-app-card" hidden>
+        <div class="hr-gs-card-head">HeadRush Control App</div>
+        <div class="hr-gs-rows">
+          <div class="hr-gs-row">
+            <span class="hr-gs-lbl">Default landing page</span>
+            <div class="hr-seg-pair" id="defaultViewSeg" role="group" aria-label="Default landing page">
+              <button type="button" data-view="studio">Studio</button>
+              <button type="button" data-view="classic">Classic</button>
+              <button type="button" data-view="perform">Perform</button>
+            </div>
           </div>
+          <label class="hr-gs-row hr-pref-chk">
+            <span class="hr-gs-lbl">Show unit pedal artwork</span>
+            <input type="checkbox" id="settingsShowArt">
+          </label>
         </div>
-        <label class="hr-pref-row hr-pref-chk">
-          <input type="checkbox" id="settingsShowArt">
-          <span>Show unit pedal artwork</span>
-        </label>
       </div>
-      <div id="settingsHost" class="hr-modal-scroll"></div>
+      <div id="settingsHost" class="hr-settings-host"></div>
     </div>
   </div>
 
