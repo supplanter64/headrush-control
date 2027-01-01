@@ -326,7 +326,8 @@ function loadUiProfiles() {
     return { advanced: { ...DEFAULT_UI_PROFILES.advanced }, basic: { ...DEFAULT_UI_PROFILES.basic } };
   }
 }
-let uiMode = localStorage.getItem(UI_MODE_KEY) === 'basic' ? 'basic' : 'advanced';
+const uiMode = window.location.pathname === '/basic' ? 'basic' : 'advanced';
+let editingProfile = uiMode;
 let uiProfiles = loadUiProfiles();
 function applyUiProfile() {
   const v = uiProfiles[uiMode] ?? DEFAULT_UI_PROFILES.advanced;
@@ -337,13 +338,18 @@ function applyUiProfile() {
   d.uiExtras = v.showToolbarExtras ? '1' : '0';
   d.uiUndo = v.showUndoHistory ? '1' : '0';
   d.uiArt = v.showUnitArtwork ? '1' : '0';
-  const btn = $('#uiModeBtn');
-  if (btn) {
-    btn.textContent = uiMode === 'basic' ? 'Basic' : 'Advanced';
-    btn.classList.toggle('active', uiMode === 'basic');
-    btn.title = uiMode === 'basic'
-      ? 'Basic UI active — click to switch to Advanced UI'
-      : 'Advanced UI active — click to switch to streamlined Basic UI';
+  document.title = uiMode === 'basic' ? 'HeadRush Control — Basic' : 'HeadRush Control — Advanced';
+  const navAdv = $('#navAdvanced');
+  const navBas = $('#navBasic');
+  if (navAdv) {
+    navAdv.classList.toggle('active', uiMode === 'advanced');
+    if (uiMode === 'advanced') navAdv.setAttribute('aria-current', 'page');
+    else navAdv.removeAttribute('aria-current');
+  }
+  if (navBas) {
+    navBas.classList.toggle('active', uiMode === 'basic');
+    if (uiMode === 'basic') navBas.setAttribute('aria-current', 'page');
+    else navBas.removeAttribute('aria-current');
   }
 }
 function saveUiProfiles() {
@@ -351,12 +357,12 @@ function saveUiProfiles() {
   localStorage.setItem(UI_PROFILES_KEY, JSON.stringify(uiProfiles));
   applyUiProfile();
 }
-let defaultLandingView = 'studio';
+let defaultLandingView = 'advanced';
 fetch('/api/ui-prefs').then((r) => (r.ok ? r.json() : null)).then((p) => { if (p?.defaultView) defaultLandingView = p.defaultView; }).catch(() => {});
 
 function renderUiLayoutModal() {
   const viewSeg = el('div', { class: 'seg', role: 'group', 'aria-label': 'Default landing page' },
-    ...[['studio', 'Studio'], ['classic', 'Classic'], ['perform', 'Perform']].map(([id, lbl]) => el('button', {
+    ...[['advanced', 'Advanced'], ['basic', 'Basic'], ['classic', 'Classic'], ['perform', 'Perform']].map(([id, lbl]) => el('button', {
       type: 'button',
       class: defaultLandingView === id ? 'active' : '',
       onclick: async () => {
@@ -368,15 +374,15 @@ function renderUiLayoutModal() {
         } catch (e) { toast(e.message); }
       },
     }, lbl)));
-  const modeSeg = el('div', { class: 'seg', role: 'group', 'aria-label': 'Active UI profile' },
-    el('button', { type: 'button', class: uiMode === 'basic' ? 'active' : '', onclick: () => { uiMode = 'basic'; saveUiProfiles(); renderUiLayoutModal(); } }, 'Basic'),
-    el('button', { type: 'button', class: uiMode === 'advanced' ? 'active' : '', onclick: () => { uiMode = 'advanced'; saveUiProfiles(); renderUiLayoutModal(); } }, 'Advanced'));
-  const cur = uiProfiles[uiMode];
+  const modeSeg = el('div', { class: 'seg', role: 'group', 'aria-label': 'Customize page profile' },
+    el('button', { type: 'button', class: editingProfile === 'advanced' ? 'active' : '', onclick: () => { editingProfile = 'advanced'; renderUiLayoutModal(); } }, 'Advanced'),
+    el('button', { type: 'button', class: editingProfile === 'basic' ? 'active' : '', onclick: () => { editingProfile = 'basic'; renderUiLayoutModal(); } }, 'Basic'));
+  const cur = uiProfiles[editingProfile];
   const rows = UI_VIS_ITEMS.map(([key, title, desc]) => {
     const chk = el('input', { type: 'checkbox' });
     chk.checked = !!cur[key];
     chk.addEventListener('change', () => {
-      uiProfiles[uiMode][key] = chk.checked;
+      uiProfiles[editingProfile][key] = chk.checked;
       saveUiProfiles();
     });
     return el('label', { class: 'ui-vis-row' },
@@ -385,16 +391,11 @@ function renderUiLayoutModal() {
   });
   $('#uiLayoutBody').replaceChildren(
     el('div', { class: 'ui-vis-head' }, el('span', { class: 'label' }, 'Default landing page'), viewSeg),
-    el('div', { class: 'ui-vis-head' }, el('span', { class: 'label' }, 'Editing profile'), modeSeg),
+    el('div', { class: 'ui-vis-head' }, el('span', { class: 'label' }, 'Customize page'), modeSeg),
     el('div', { class: 'ui-vis-list' }, ...rows));
 }
 function closeUiLayoutModal() { $('#uiLayoutModal').hidden = true; }
-$('#uiModeBtn')?.addEventListener('click', () => {
-  uiMode = uiMode === 'basic' ? 'advanced' : 'basic';
-  saveUiProfiles();
-  toast2(`UI Layout: ${uiMode === 'basic' ? 'Basic' : 'Advanced'}`);
-});
-$('#uiLayoutBtn')?.addEventListener('click', () => { renderUiLayoutModal(); $('#uiLayoutModal').hidden = false; });
+$('#uiLayoutBtn')?.addEventListener('click', () => { editingProfile = uiMode; renderUiLayoutModal(); $('#uiLayoutModal').hidden = false; });
 $('#uiLayoutClose')?.addEventListener('click', closeUiLayoutModal);
 $('#uiLayoutDone')?.addEventListener('click', closeUiLayoutModal);
 $('#uiLayoutModal')?.addEventListener('click', (e) => { if (e.target === $('#uiLayoutModal')) closeUiLayoutModal(); });
@@ -1034,6 +1035,23 @@ function control(c) {
     return el('div', { class: 'file' }, el('span', { class: 'label' }, c.label), btn);
   }
   const [offText, onText] = c.states ?? ['Off', 'On'];
+  const isSimpleOnOff = !c.states || (offText === 'Off' && onText === 'On');
+  if (isSimpleOnOff) {
+    const sw = el('button', {
+      type: 'button',
+      class: 'seq-switch',
+      role: 'switch',
+      'aria-label': c.label,
+      onclick: () => { c.value = !c.value; paint(); write(S.block.path, c.key, c.value); },
+    });
+    const paint = () => {
+      sw.classList.toggle('on', !!c.value);
+      sw.setAttribute('aria-checked', String(!!c.value));
+    };
+    paint();
+    S.controls.set(c.key, (v) => { c.value = v; paint(); });
+    return el('div', { class: 'toggle toggle-switch' }, el('span', { class: 'label' }, c.label), sw);
+  }
   const btn = el('button', { onclick: () => { c.value = !c.value; paint(); write(S.block.path, c.key, c.value); } });
   const paint = () => { btn.classList.toggle('on', !!c.value && !c.states); btn.textContent = c.value ? onText : offText; };
   paint();

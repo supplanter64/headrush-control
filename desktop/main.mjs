@@ -20,7 +20,7 @@ let tray = null;
 let bridge = null;
 let baseUrl = `http://127.0.0.1:${PREFERRED_PORT}`;
 let ownedBridge = false;
-let defaultView = 'studio';
+let defaultView = 'advanced';
 
 // Ensure only a single instance of HeadRush Control runs at once.
 if (!app.requestSingleInstanceLock()) {
@@ -106,7 +106,8 @@ async function loadDefaultView() {
     const r = await fetch(`${baseUrl}/api/ui-prefs`, { signal: AbortSignal.timeout(1200) });
     if (r.ok) {
       const j = await r.json();
-      if (['studio', 'classic', 'perform'].includes(j?.defaultView)) defaultView = j.defaultView;
+      const v = j?.defaultView === 'studio' ? 'advanced' : j?.defaultView;
+      if (['advanced', 'basic', 'classic', 'perform'].includes(v)) defaultView = v;
     }
   } catch {}
 }
@@ -173,15 +174,17 @@ function buildAppMenu() {
     {
       label: 'File',
       submenu: [
-        { label: 'Studio Editor', accelerator: 'CmdOrCtrl+1', click: () => navigateTo('/studio') },
-        { label: 'HeadRush Classic', accelerator: 'CmdOrCtrl+2', click: () => navigateTo('/classic') },
-        { label: 'Performance Mode', accelerator: 'CmdOrCtrl+3', click: () => navigateTo('/perform') },
+        { label: 'Advanced', accelerator: 'CmdOrCtrl+1', click: () => navigateTo('/advanced') },
+        { label: 'Basic', accelerator: 'CmdOrCtrl+2', click: () => navigateTo('/basic') },
+        { label: 'Classic', accelerator: 'CmdOrCtrl+3', click: () => navigateTo('/classic') },
+        { label: 'Perform', accelerator: 'CmdOrCtrl+4', click: () => navigateTo('/perform') },
         {
           label: 'Default Startup View',
           submenu: [
-            { label: 'Studio Editor', type: 'radio', checked: defaultView === 'studio', click: () => setDefaultView('studio') },
-            { label: 'HeadRush Classic', type: 'radio', checked: defaultView === 'classic', click: () => setDefaultView('classic') },
-            { label: 'Performance Mode', type: 'radio', checked: defaultView === 'perform', click: () => setDefaultView('perform') },
+            { label: 'Advanced', type: 'radio', checked: defaultView === 'advanced', click: () => setDefaultView('advanced') },
+            { label: 'Basic', type: 'radio', checked: defaultView === 'basic', click: () => setDefaultView('basic') },
+            { label: 'Classic', type: 'radio', checked: defaultView === 'classic', click: () => setDefaultView('classic') },
+            { label: 'Perform', type: 'radio', checked: defaultView === 'perform', click: () => setDefaultView('perform') },
           ],
         },
         { type: 'separator' },
@@ -243,16 +246,18 @@ function buildAppMenu() {
 function refreshTrayMenu() {
   if (!tray) return;
   const menu = Menu.buildFromTemplate([
-    { label: 'Open Studio Editor', click: () => navigateTo('/studio') },
-    { label: 'Open HeadRush Classic', click: () => navigateTo('/classic') },
-    { label: 'Open Performance Mode', click: () => navigateTo('/perform') },
+    { label: 'Open Advanced', click: () => navigateTo('/advanced') },
+    { label: 'Open Basic', click: () => navigateTo('/basic') },
+    { label: 'Open Classic', click: () => navigateTo('/classic') },
+    { label: 'Open Perform', click: () => navigateTo('/perform') },
     { type: 'separator' },
     {
       label: 'Default Startup View',
       submenu: [
-        { label: 'Studio Editor', type: 'radio', checked: defaultView === 'studio', click: () => setDefaultView('studio') },
-        { label: 'HeadRush Classic', type: 'radio', checked: defaultView === 'classic', click: () => setDefaultView('classic') },
-        { label: 'Performance Mode', type: 'radio', checked: defaultView === 'perform', click: () => setDefaultView('perform') },
+        { label: 'Advanced', type: 'radio', checked: defaultView === 'advanced', click: () => setDefaultView('advanced') },
+        { label: 'Basic', type: 'radio', checked: defaultView === 'basic', click: () => setDefaultView('basic') },
+        { label: 'Classic', type: 'radio', checked: defaultView === 'classic', click: () => setDefaultView('classic') },
+        { label: 'Perform', type: 'radio', checked: defaultView === 'perform', click: () => setDefaultView('perform') },
       ],
     },
     { type: 'separator' },

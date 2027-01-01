@@ -25,27 +25,36 @@ const DOCS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 const DATA_DIR = process.env.HR_DATA_DIR || path.join(os.homedir(), '.config', 'headrush-control');
 const EQ_PRESETS_FILE = path.join(DATA_DIR, 'global-eq-presets.json');
 const UI_PREFS_FILE = path.join(DATA_DIR, 'ui-prefs.json');
-const VALID_VIEWS = new Set(['studio', 'classic', 'perform']);
+const VALID_VIEWS = new Set(['advanced', 'basic', 'classic', 'perform']);
 let cachedUiPrefs = null;
+
+function normalizeView(v) {
+  if (v === 'studio') return 'advanced';
+  return VALID_VIEWS.has(v) ? v : null;
+}
 
 async function readUiPrefs() {
   if (cachedUiPrefs) return cachedUiPrefs;
   try {
     const raw = JSON.parse(await fs.readFile(UI_PREFS_FILE, 'utf8'));
-    const defaultView = VALID_VIEWS.has(raw?.defaultView) ? raw.defaultView : 'studio';
+    const defaultView = normalizeView(raw?.defaultView) ?? 'advanced';
     cachedUiPrefs = { defaultView };
   } catch {
-    cachedUiPrefs = { defaultView: 'studio' };
+    cachedUiPrefs = { defaultView: 'advanced' };
   }
   return cachedUiPrefs;
 }
 
 async function writeUiPrefs(patch) {
   const cur = await readUiPrefs();
-  if (patch?.defaultView !== undefined && !VALID_VIEWS.has(patch.defaultView)) {
-    throw Object.assign(new Error('defaultView must be studio, classic, or perform'), { status: 400 });
+  let nextView;
+  if (patch?.defaultView !== undefined) {
+    nextView = normalizeView(patch.defaultView);
+    if (!nextView) {
+      throw Object.assign(new Error('defaultView must be advanced, basic, classic, or perform'), { status: 400 });
+    }
   }
-  const next = { ...cur, ...(patch?.defaultView ? { defaultView: patch.defaultView } : {}) };
+  const next = { ...cur, ...(nextView ? { defaultView: nextView } : {}) };
   await fs.mkdir(DATA_DIR, { recursive: true });
   await fs.writeFile(UI_PREFS_FILE, JSON.stringify(next, null, 2) + '\n', 'utf8');
   cachedUiPrefs = next;
@@ -3013,12 +3022,19 @@ export const server = http.createServer(async (req, res) => {
     }
     if (url.pathname === '/') {
       const { defaultView } = await readUiPrefs();
-      if (defaultView === 'classic' || defaultView === 'perform') {
+      if (defaultView === 'basic' || defaultView === 'classic' || defaultView === 'perform') {
         res.writeHead(302, { Location: `/${defaultView}`, 'Cache-Control': 'no-store' });
         return res.end();
       }
     }
-    const page = { '/': 'index.html', '/studio': 'index.html', '/perform': 'perform.html', '/classic': 'classic.html' }[url.pathname];
+    const page = {
+      '/': 'index.html',
+      '/advanced': 'index.html',
+      '/basic': 'index.html',
+      '/studio': 'index.html',
+      '/perform': 'perform.html',
+      '/classic': 'classic.html',
+    }[url.pathname];
     const file = path.join(UI_DIR, page ?? path.normalize(url.pathname));
     if (!file.startsWith(UI_DIR)) return json(res, 404, { error: 'not found' });
     const data = await fs.readFile(file);

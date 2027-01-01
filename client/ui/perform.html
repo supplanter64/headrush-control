@@ -17,8 +17,12 @@
 </head>
 <body class="perform">
   <div class="topbar">
-    <a href="/studio" class="tab">Edit</a>
-    <a href="/classic" class="tab" title="Hardware-style multi-page remote">Classic</a>
+    <div class="page-nav" role="navigation" aria-label="View mode">
+      <a href="/advanced" class="tab" title="Advanced Editor">Advanced</a>
+      <a href="/basic" class="tab" title="Basic Editor">Basic</a>
+      <a href="/classic" class="tab" title="Hardware-style multi-page remote">Classic</a>
+      <a href="/perform" class="tab active" aria-current="page" title="Stage Performance Mode">Perform</a>
+    </div>
     <span class="setlist" id="setlistName">—</span>
     <span class="spacer"></span>
     <div class="pop-wrap" hidden><button class="tuner-btn" id="micBtn">Mic</button></div>

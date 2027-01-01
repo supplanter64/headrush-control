@@ -753,7 +753,9 @@ export function initConnectionPanel({ button, toast, defaultQr = 'perform' }) {
       ? bridge.performUrls
       : qrMode === 'classic'
         ? (bridge.urls ?? []).map((u) => `${u.replace(/\/$/, '')}/classic`)
-        : bridge.urls;
+        : qrMode === 'basic'
+          ? (bridge.urls ?? []).map((u) => `${u.replace(/\/$/, '')}/basic`)
+          : (bridge.urls ?? []).map((u) => `${u.replace(/\/$/, '')}/advanced`);
     const primaryUrl = qrList?.[0] ?? null;
     let lanBody;
     if (!bridge.lanEnabled) {
@@ -777,9 +779,10 @@ export function initConnectionPanel({ button, toast, defaultQr = 'perform' }) {
         qrBox,
         el('div', { class: 'lan-info' },
           el('div', { class: 'seg' },
-            el('button', { class: qrMode === 'perform' ? 'active' : '', onclick: () => { qrMode = 'perform'; render(); } }, 'Perform'),
+            el('button', { class: qrMode === 'advanced' || qrMode === 'edit' ? 'active' : '', onclick: () => { qrMode = 'advanced'; render(); } }, 'Advanced'),
+            el('button', { class: qrMode === 'basic' ? 'active' : '', onclick: () => { qrMode = 'basic'; render(); } }, 'Basic'),
             el('button', { class: qrMode === 'classic' ? 'active' : '', onclick: () => { qrMode = 'classic'; render(); } }, 'Classic'),
-            el('button', { class: qrMode === 'edit' ? 'active' : '', onclick: () => { qrMode = 'edit'; render(); } }, 'Editor')),
+            el('button', { class: qrMode === 'perform' ? 'active' : '', onclick: () => { qrMode = 'perform'; render(); } }, 'Perform')),
           el('a', { class: 'lan-url', href: primaryUrl, target: '_blank', rel: 'noopener' }, primaryUrl),
           copyBtn,
           el('div', { class: 'pop-hint' }, 'Scan with a phone or iPad on the same Wi-Fi.')));
@@ -1118,9 +1121,20 @@ export function initDrumsPanel({ button, toast }) {
     const vol = mkSlider('Volume', 'Vol', (v) => `${Math.round(v * 100)}%`);
     const intensity = mkSlider('Intensity', 'Intensity', (v) => `${Math.round(v * 200 - 100)}%`);
 
-    const autoTempoBtn = el('button', { class: 'chip', onclick: () => send({ props: { AutoTempo: !d?.autoTempo } }) }, 'Auto tempo');
-    const countInBtn = el('button', { class: 'chip', onclick: () => send({ props: { CountIn: !d?.countIn } }) }, 'Count-in');
-    const autoFillBtn = el('button', { class: 'chip', onclick: () => send({ props: { AutoFill: !d?.autoFill } }) }, 'Auto fill');
+    const mkSwitch = (label, prop, getter) => {
+      const btn = el('button', {
+        type: 'button',
+        class: 'seq-switch',
+        role: 'switch',
+        'aria-checked': 'false',
+        'aria-label': label,
+        onclick: () => send({ props: { [prop]: !getter() } }),
+      });
+      return { btn, wrap: el('label', { class: 'switch-pair' }, el('span', { class: 'label' }, label), btn) };
+    };
+    const autoTempo = mkSwitch('Auto tempo', 'AutoTempo', () => d?.autoTempo);
+    const countIn = mkSwitch('Count-in', 'CountIn', () => d?.countIn);
+    const autoFill = mkSwitch('Auto fill', 'AutoFill', () => d?.autoFill);
 
     pop.replaceChildren(
       el('div', { class: 'pop-head' }, el('span', { class: 'label' }, 'Drum Machine'), beatPill),
@@ -1131,9 +1145,9 @@ export function initDrumsPanel({ button, toast }) {
         el('label', {}, el('span', { class: 'label' }, 'Kit'), kitSel)),
       vol.row,
       intensity.row,
-      el('div', { class: 'chip-row' }, autoTempoBtn, countInBtn, autoFillBtn));
+      el('div', { class: 'drum-switches' }, autoTempo.wrap, countIn.wrap, autoFill.wrap));
 
-    ui = { beatPill, playBtn, muteBtn, fillBtn, styleSel, variSel, kitSel, vol, intensity, autoTempoBtn, countInBtn, autoFillBtn };
+    ui = { beatPill, playBtn, muteBtn, fillBtn, styleSel, variSel, kitSel, vol, intensity, autoTempoBtn: autoTempo.btn, countInBtn: countIn.btn, autoFillBtn: autoFill.btn };
   }
 
   function syncDom() {
@@ -1158,9 +1172,12 @@ export function initDrumsPanel({ button, toast }) {
       ui.intensity.inp.value = String(v);
       ui.intensity.out.textContent = ui.intensity.fmtVal(v);
     }
-    ui.autoTempoBtn.classList.toggle('active', !!d.autoTempo);
-    ui.countInBtn.classList.toggle('active', !!d.countIn);
-    ui.autoFillBtn.classList.toggle('active', !!d.autoFill);
+    ui.autoTempoBtn.classList.toggle('on', !!d.autoTempo);
+    ui.autoTempoBtn.setAttribute('aria-checked', String(!!d.autoTempo));
+    ui.countInBtn.classList.toggle('on', !!d.countIn);
+    ui.countInBtn.setAttribute('aria-checked', String(!!d.countIn));
+    ui.autoFillBtn.classList.toggle('on', !!d.autoFill);
+    ui.autoFillBtn.setAttribute('aria-checked', String(!!d.autoFill));
   }
 
   async function load() {
@@ -1426,7 +1443,14 @@ export function initGlobalEqPanel({ button, toast }) {
           el('button', { class: target === 'main' ? 'active' : '', onclick: () => { target = 'main'; render(); } }, `Main Out${data.main.on ? ' ●' : ''}`),
           el('button', { class: target === 'amp' ? 'active' : '', onclick: () => { target = 'amp'; render(); } }, `Amp Out${data.amp.on ? ' ●' : ''}`)),
         el('div', { class: 'chip-row' },
-          el('button', { class: `chip ${eq.on ? 'active' : ''}`, onclick: () => send({ props: { On: !eq.on } }) }, eq.on ? 'On' : 'Off'),
+          el('button', {
+            type: 'button',
+            class: `seq-switch ${eq.on ? 'on' : ''}`,
+            role: 'switch',
+            'aria-checked': String(!!eq.on),
+            'aria-label': 'Toggle Global EQ',
+            onclick: () => send({ props: { On: !eq.on } }),
+          }),
           el('button', { class: 'chip', title: 'Reset bands to flat', onclick: () => send({ reset: true }) }, 'Reset'))),
       presetBar,
       curveWrap,
@@ -1548,13 +1572,27 @@ export function initMicPanel({ button, toast }) {
         el('div', { class: 'seg' },
           el('button', { class: target === 'mic' ? 'active' : '', onclick: () => { target = 'mic'; render(); } }, `Mic Input${data.mic.on ? ' ●' : ''}`),
           el('button', { class: target === 'dryOut' ? 'active' : '', onclick: () => { target = 'dryOut'; render(); } }, `Dry Out${data.dryOut.on ? ' ●' : ''}`)),
-        el('button', { class: `chip ${ch.on ? 'active' : ''}`, onclick: () => send({ props: { On: !ch.on } }) }, ch.on ? 'Active' : 'Off')),
+        el('button', {
+          type: 'button',
+          class: `seq-switch ${ch.on ? 'on' : ''}`,
+          role: 'switch',
+          'aria-checked': String(!!ch.on),
+          'aria-label': target === 'mic' ? 'Toggle Mic Input' : 'Toggle Dry Out',
+          onclick: () => send({ props: { On: !ch.on } }),
+        })),
       presetRow,
       el('div', { class: 'mic-group' }, ...dynParams.map(slider)),
       el('div', { class: 'pop-section' },
         el('div', { class: 'pop-head' },
           el('span', { class: 'label' }, 'Channel EQ'),
-          el('button', { class: `chip ${ch.eqOn ? 'active' : ''}`, onclick: () => send({ props: { EQOn: !ch.eqOn } }) }, ch.eqOn ? 'EQ On' : 'EQ Off')),
+          el('button', {
+            type: 'button',
+            class: `seq-switch ${ch.eqOn ? 'on' : ''}`,
+            role: 'switch',
+            'aria-checked': String(!!ch.eqOn),
+            'aria-label': 'Toggle Channel EQ',
+            onclick: () => send({ props: { EQOn: !ch.eqOn } }),
+          })),
         el('div', { class: 'mic-group' }, ...eqParams.map(slider))),
     ].filter(Boolean));
   }

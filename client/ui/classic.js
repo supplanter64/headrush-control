@@ -206,15 +206,16 @@ function modal(title, text, actions, opts = {}) {
 }
 
 // ---- Default Landing View Pref (Global Settings) ----------------------------------------
-const VIEW_LABELS = { studio: 'Studio Editor', classic: 'HeadRush Classic', perform: 'Performance Mode' };
+const VIEW_LABELS = { advanced: 'Advanced', basic: 'Basic', classic: 'Classic', perform: 'Perform' };
 function renderDefaultView(view) {
+  const norm = view === 'studio' ? 'advanced' : view;
   $('#defaultViewSeg')?.querySelectorAll('button[data-view]').forEach((b) => {
-    const active = b.dataset.view === view;
+    const active = b.dataset.view === norm;
     b.classList.toggle('active', active);
     b.setAttribute('aria-pressed', String(active));
   });
 }
-fetch('/api/ui-prefs').then((r) => (r.ok ? r.json() : null)).then((p) => renderDefaultView(p?.defaultView ?? 'studio')).catch(() => {});
+fetch('/api/ui-prefs').then((r) => (r.ok ? r.json() : null)).then((p) => renderDefaultView(p?.defaultView ?? 'advanced')).catch(() => {});
 $('#defaultViewSeg')?.addEventListener('click', async (e) => {
   const btn = e.target.closest('button[data-view]');
   if (!btn) return;

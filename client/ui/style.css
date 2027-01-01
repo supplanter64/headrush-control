@@ -102,12 +102,16 @@ header {
 .rig h1 { margin: 0; font-size: 22px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .label { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
 .dirty { color: var(--warn); font-size: 13px; }
-.right { display: flex; align-items: center; gap: 14px; }
+.right { display: flex; align-items: center; gap: 12px; }
+.page-nav { display: inline-flex; align-items: center; gap: 6px; }
 .tool-btn, .perform-link {
   border: 1px solid var(--btn-line); background: var(--btn); color: var(--text); border-radius: 8px;
   padding: 7px 12px; font-size: 13px; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center;
 }
 .tool-btn:hover, .perform-link:hover, .tempo:hover, .conn:hover { background: var(--btn-hover); border-color: #545b68; }
+.perform-link.active {
+  border-color: var(--accent); background: var(--accent-dim); color: var(--text); font-weight: 600;
+}
 .tool-btn.playing, .tuner-btn.playing { border-color: var(--accent); background: var(--accent-dim); color: var(--text); }
 .tool-btn.muted, .tuner-btn.muted { border-color: var(--warn); background: rgba(242, 184, 75, .15); }
 .tempo {
@@ -1290,6 +1294,11 @@ html[data-ui-art="0"] .art-toggle { display: none; }
   border-color: var(--accent);
 }
 .seq-switch.on::after { transform: translateX(20px); background: #0a100e; }
+.geq-switch-wrap { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+.switch-pair { display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; }
+.drum-switches { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 14px; padding-top: 2px; }
+.toggle-switch { align-items: flex-start; gap: 8px; }
+.mx-table .seq-switch { vertical-align: middle; }
 
 .seq-bottom-row {
   display: flex; align-items: center; justify-content: space-between; gap: 18px; flex-wrap: wrap;

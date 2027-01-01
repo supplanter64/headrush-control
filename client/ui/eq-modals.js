@@ -263,7 +263,10 @@ export function initGlobalEqModal({ button, toast }) {
           <button type="button" id="geqTabMain" class="${target === 'main' ? 'active' : ''}">Main Out${data.main.on ? ' ●' : ''}</button>
           <button type="button" id="geqTabAmp" class="${target === 'amp' ? 'active' : ''}">Amp Out${data.amp.on ? ' ●' : ''}</button>
         </div>
-        <button type="button" class="chip" id="geqToggleBtn"></button>
+        <label class="geq-switch-wrap" title="Toggle Global EQ On/Off">
+          <span class="seq-lbl">EQ</span>
+          <button type="button" class="seq-switch" id="geqToggleBtn" role="switch" aria-checked="false" aria-label="Toggle Global EQ"></button>
+        </label>
         <button type="button" class="chip" id="geqCompareBtn" title="A/B compare tweaks against opening state">A/B</button>
         <button type="button" class="chip" id="geqResetBtn" title="Reset this output EQ to flat">Reset</button>
         <span class="spacer"></span>
@@ -504,8 +507,8 @@ export function initGlobalEqModal({ button, toast }) {
       if (!curEq) return;
       body.querySelector('#geqTabMain').textContent = `Main Out${data.main.on ? ' ●' : ''}`;
       body.querySelector('#geqTabAmp').textContent = `Amp Out${data.amp.on ? ' ●' : ''}`;
-      toggleBtn.className = `chip ${curEq.on ? 'active' : ''}`;
-      toggleBtn.textContent = curEq.on ? 'EQ: ON' : 'EQ: OFF';
+      toggleBtn.classList.toggle('on', !!curEq.on);
+      toggleBtn.setAttribute('aria-checked', String(!!curEq.on));
       compareBtn.className = `chip ${compareOriginal ? 'active' : ''}`;
       compareBtn.textContent = compareOriginal ? 'A/B: Orig' : 'A/B';
 

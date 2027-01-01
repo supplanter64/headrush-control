@@ -59,8 +59,12 @@
       </div>
     </div>
     <div class="right">
-      <a href="/perform" class="perform-link">Perform</a>
-      <a href="/classic" class="perform-link" title="Hardware-style multi-page remote with Undo History (phone & tablet friendly)">Classic</a>
+      <div class="page-nav" role="navigation" aria-label="View mode">
+        <a href="/advanced" id="navAdvanced" class="perform-link" title="Advanced Editor">Advanced</a>
+        <a href="/basic" id="navBasic" class="perform-link" title="Basic Editor">Basic</a>
+        <a href="/classic" class="perform-link" title="Hardware-style multi-page remote with Undo History (phone & tablet friendly)">Classic</a>
+        <a href="/perform" class="perform-link" title="Stage Performance Mode">Perform</a>
+      </div>
       <button id="assignBtn" class="tool-btn" title="Footswitches, scenes, expression pedals, Ext Amp & MIDI">Assign</button>
       <button id="settingsBtn" class="tool-btn" title="Global Audio I/O, General, Expression Pedal & MIDI settings">Settings</button>
       <div class="pop-wrap ui-extra" hidden><button id="micBtn" class="tool-btn" title="Mic Input & Vocal Dry Out">Mic</button></div>
@@ -87,10 +91,7 @@
           <button type="button" data-mode="sliders">Sliders</button>
         </div>
         <button type="button" id="themeBtn" class="chip theme-btn" title="Switch display theme (Dark / High Contrast / Sunlight)">◐ Dark</button>
-        <div class="ui-mode-wrap">
-          <button type="button" id="uiModeBtn" class="chip ui-mode-btn" title="Toggle Basic / Advanced UI layout">Advanced</button>
-          <button type="button" id="uiLayoutBtn" class="chip ui-layout-btn" title="Customize Basic / Advanced UI visibility" aria-label="Customize UI layout">⚙</button>
-        </div>
+        <button type="button" id="uiLayoutBtn" class="chip ui-layout-btn" title="Customize Advanced / Basic page visibility &amp; default landing page" aria-label="Customize UI layout">⚙</button>
         <label class="art-toggle" title="Show the unit's own block artwork (loaded from the unit, not part of this app)">
           <input type="checkbox" id="showArt"> Unit artwork
         </label>

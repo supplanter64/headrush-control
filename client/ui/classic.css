@@ -59,17 +59,26 @@ body.hr-classic {
 .hr-view-links {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
 }
 .hr-top-link {
   text-decoration: none;
   color: var(--hr-muted);
+  border: 1px solid var(--hr-border);
+  background: var(--hr-card);
   font-size: 12px;
   font-weight: 500;
-  padding: 4px 8px;
+  padding: 4px 9px;
   border-radius: 6px;
+  white-space: nowrap;
 }
-.hr-top-link:hover { color: var(--hr-text); background: var(--hr-card); }
+.hr-top-link:hover { color: var(--hr-text); border-color: var(--hr-border-hi); }
+.hr-top-link.active {
+  color: var(--hr-text);
+  border-color: var(--hr-mint);
+  background: rgba(74, 240, 196, 0.16);
+  font-weight: 600;
+}
 
 .hr-tempo-chip {
   display: inline-flex;
@@ -2303,8 +2312,9 @@ input.hr-slider::-moz-range-thumb {
 /* ---- Phone & Portrait Tablet Breakpoint (<= 780px) ---- */
 @media (max-width: 780px) {
   body.hr-classic { height: 100dvh; }
-  .hr-topbar { padding: 0 10px; gap: 6px; }
-  .hr-view-links { display: none; }
+  .hr-topbar { padding: 0 8px; gap: 6px; overflow-x: auto; }
+  .hr-view-links { gap: 4px; flex: none; }
+  .hr-top-link { padding: 3px 6px; font-size: 11px; }
   .hr-unit-pill #connText { display: none; }
   .hr-tempo-chip { padding: 4px 7px; font-size: 11.5px; }
 

@@ -103,6 +103,19 @@ export function createSettingsController({ container, toast, onClose, layout = '
     }
     if (c.kind === 'toggle') {
       const [offTxt, onTxt] = c.states ?? ['Off', 'On'];
+      if (offTxt === 'Off' && onTxt === 'On') {
+        const sw = el('button', {
+          type: 'button',
+          class: `seq-switch ${c.value ? 'on' : ''}`,
+          role: 'switch',
+          'aria-checked': String(!!c.value),
+          'aria-label': c.label,
+          onclick: () => save(section, { [c.key]: !c.value }),
+        });
+        return el('div', { class: 'set-item' },
+          el('span', { class: 'set-label' }, c.label),
+          sw);
+      }
       const btn = el('button', {
         class: `chip ${c.value ? 'active' : ''}`,
         onclick: () => save(section, { [c.key]: !c.value }),
@@ -157,6 +170,16 @@ export function createSettingsController({ container, toast, onClose, layout = '
               const c = colMap.get(col);
               if (!c) return el('td', {}, '—');
               const [offTxt, onTxt] = c.states ?? ['Off', 'On'];
+              if (offTxt === 'Off' && onTxt === 'On') {
+                return el('td', {}, el('button', {
+                  type: 'button',
+                  class: `seq-switch ${c.value ? 'on' : ''}`,
+                  role: 'switch',
+                  'aria-checked': String(!!c.value),
+                  'aria-label': `${rowName} ${col}`,
+                  onclick: () => save(sectionId, { [c.key]: !c.value }),
+                }));
+              }
               return el('td', {}, el('button', {
                 class: `chip mx-btn ${c.value ? 'active' : ''}`,
                 onclick: () => save(sectionId, { [c.key]: !c.value }),

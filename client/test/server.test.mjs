@@ -406,10 +406,17 @@ describe('Bridge server API & validation paths', () => {
     // Default landing page preference API & root redirect
     const prefs0 = await api('/api/ui-prefs');
     assert.equal(prefs0.status, 200);
-    assert.equal(prefs0.json.defaultView, 'studio');
+    assert.equal(prefs0.json.defaultView, 'advanced');
 
     const badPref = await api('/api/ui-prefs', { defaultView: 'bogus' });
     assert.equal(badPref.status, 400);
+
+    const setBasic = await api('/api/ui-prefs', { defaultView: 'basic' });
+    assert.equal(setBasic.status, 200);
+    assert.equal(setBasic.json.defaultView, 'basic');
+    const basicRedir = await fetch(`${baseUrl}/`, { redirect: 'manual' });
+    assert.equal(basicRedir.status, 302);
+    assert.equal(basicRedir.headers.get('location'), '/basic');
 
     const setClassic = await api('/api/ui-prefs', { defaultView: 'classic' });
     assert.equal(setClassic.status, 200);
@@ -419,12 +426,16 @@ describe('Bridge server API & validation paths', () => {
     assert.equal(rootRedir.status, 302);
     assert.equal(rootRedir.headers.get('location'), '/classic');
 
-    const studioExplicit = await fetch(`${baseUrl}/studio`);
-    assert.equal(studioExplicit.status, 200);
-    assert.match(await studioExplicit.text(), /HeadRush Control/);
+    for (const p of ['/advanced', '/basic', '/studio']) {
+      const r = await fetch(`${baseUrl}${p}`);
+      assert.equal(r.status, 200, `${p} should return 200`);
+      assert.match(await r.text(), /HeadRush Control/);
+    }
 
-    // Reset back to default studio view
-    await api('/api/ui-prefs', { defaultView: 'studio' });
+    // Legacy 'studio' normalizes to 'advanced' and root serves 200
+    const setLegacy = await api('/api/ui-prefs', { defaultView: 'studio' });
+    assert.equal(setLegacy.status, 200);
+    assert.equal(setLegacy.json.defaultView, 'advanced');
     const rootOk = await fetch(`${baseUrl}/`, { redirect: 'manual' });
     assert.equal(rootOk.status, 200);
   });

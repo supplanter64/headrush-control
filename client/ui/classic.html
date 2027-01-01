@@ -19,6 +19,12 @@
   <!-- Global 40px Top Status & Undo Bar -->
   <header class="hr-topbar">
     <div class="hr-topbar-left">
+      <div class="hr-view-links" role="navigation" aria-label="View mode">
+        <a href="/advanced" class="hr-top-link" title="Advanced Editor">Advanced</a>
+        <a href="/basic" class="hr-top-link" title="Basic Editor">Basic</a>
+        <a href="/classic" class="hr-top-link active" aria-current="page" title="HeadRush Classic Remote">Classic</a>
+        <a href="/perform" class="hr-top-link" title="Performance Mode">Perform</a>
+      </div>
       <div class="undo-group hr-undo-group" role="group" aria-label="Undo, redo, compare, and history">
         <button type="button" id="undoBtn" class="icon-btn" disabled title="Nothing to undo (⌘Z)" aria-label="Undo">↶</button>
         <button type="button" id="redoBtn" class="icon-btn" disabled title="Nothing to redo (⇧⌘Z)" aria-label="Redo">↷</button>
@@ -27,10 +33,6 @@
           <button type="button" id="historyBtn" class="icon-btn" title="Edit history" aria-label="Edit history">▾</button>
           <div id="historyPop" class="popover history-pop" hidden></div>
         </div>
-      </div>
-      <div class="hr-view-links">
-        <a href="/perform" class="hr-top-link" title="Performance Mode">Perform</a>
-        <a href="/studio" class="hr-top-link" title="HeadRush Control Studio Editor">Studio</a>
       </div>
     </div>
 
@@ -336,7 +338,8 @@
           <div class="hr-gs-row">
             <span class="hr-gs-lbl">Default landing page</span>
             <div class="hr-seg-pair" id="defaultViewSeg" role="group" aria-label="Default landing page">
-              <button type="button" data-view="studio">Studio</button>
+              <button type="button" data-view="advanced">Advanced</button>
+              <button type="button" data-view="basic">Basic</button>
               <button type="button" data-view="classic">Classic</button>
               <button type="button" data-view="perform">Perform</button>
             </div>
