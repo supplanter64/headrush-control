@@ -17,6 +17,7 @@ import {
   snapEqFreq,
 } from './eq-graph.js';
 import { createClassicAssignController } from './classic-assign.js';
+import { createAssignController } from './assign.js';
 import { createSettingsController } from './settings.js';
 import { createSetlistManager } from './setlists.js';
 import { clampMenuPosition } from './menu-pos.js';
@@ -2214,7 +2215,7 @@ $('#mobEqBtn').addEventListener('click', () => $('#eqBtn').click());
 $('#btnMicQuick').addEventListener('click', () => $('#micBtn').click());
 $('#mobMicBtn').addEventListener('click', () => $('#micBtn').click());
 
-const assignCtrl = createClassicAssignController({
+const classicAssignCtrl = createClassicAssignController({
   container: $('#assignHost'),
   presetCache,
   getChain: () => S.state?.chain ?? [],
@@ -2222,6 +2223,44 @@ const assignCtrl = createClassicAssignController({
   toast,
   onRigChanged: () => { refreshSoon(); loadRigsSoon(); },
 });
+const studioAssignCtrl = createAssignController({
+  container: $('#assignHost'),
+  presetCache,
+  modal,
+  toast,
+  onClose: () => { $('#assignModal').hidden = true; },
+});
+let assignLayout = localStorage.getItem('classicAssignStyle') === 'studio' ? 'studio' : 'classic';
+const activeAssignCtrl = () => (assignLayout === 'studio' ? studioAssignCtrl : classicAssignCtrl);
+function syncAssignLayoutUi() {
+  $('#assignModal')?.classList.toggle('studio-layout', assignLayout === 'studio');
+  $('#assignLayoutSeg')?.querySelectorAll('button[data-layout]').forEach((b) => {
+    const active = b.dataset.layout === assignLayout;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-pressed', String(active));
+  });
+}
+syncAssignLayoutUi();
+$('#assignLayoutSeg')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-layout]');
+  if (!btn || btn.dataset.layout === assignLayout) return;
+  const wasOpen = activeAssignCtrl().isOpen;
+  activeAssignCtrl().close();
+  assignLayout = btn.dataset.layout === 'studio' ? 'studio' : 'classic';
+  try { localStorage.setItem('classicAssignStyle', assignLayout); } catch {}
+  syncAssignLayoutUi();
+  if (wasOpen) activeAssignCtrl().open();
+});
+const assignCtrl = {
+  get isOpen() { return classicAssignCtrl.isOpen || studioAssignCtrl.isOpen; },
+  get hasOpenLayer() { return assignLayout === 'classic' && classicAssignCtrl.hasOpenLayer; },
+  open: () => { syncAssignLayoutUi(); return activeAssignCtrl().open(); },
+  close: () => { classicAssignCtrl.close(); studioAssignCtrl.close(); },
+  closeLayer: () => { if (assignLayout === 'classic') classicAssignCtrl.closeLayer(); },
+  refreshSoon: () => activeAssignCtrl().refreshSoon(),
+  onFootSwitchChange: (prop, value) => activeAssignCtrl().onFootSwitchChange(prop, value),
+  onHcSwitchesChange: (hc) => activeAssignCtrl().onHcSwitchesChange(hc),
+};
 const settingsAppPrefsNode = $('#settingsAppPrefs');
 if (settingsAppPrefsNode) {
   settingsAppPrefsNode.hidden = false;

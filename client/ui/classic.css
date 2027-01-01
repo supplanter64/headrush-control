@@ -2242,6 +2242,14 @@ input.hr-slider::-moz-range-thumb {
 }
 
 /* Hide embedded controllers' redundant headings/Close buttons inside Classic modals */
+.hr-modal-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+#assignModal.studio-layout .hr-assign-modal {
+  width: min(1160px, 95vw);
+}
 #assignHost .assign-head > :first-child,
 #assignHost .assign-head > button.ghost:last-child,
 #settingsHost .assign-head > :first-child,

@@ -311,7 +311,13 @@
     <div class="hr-modal-box hr-assign-modal">
       <div class="hr-modal-head">
         <h3>Hardware Assign</h3>
-        <button type="button" class="hr-x-btn" id="assignClose" aria-label="Close">×</button>
+        <div class="hr-modal-head-right">
+          <div class="hr-seg-pair" id="assignLayoutSeg" role="group" aria-label="Hardware Assign layout">
+            <button type="button" data-layout="classic">Classic</button>
+            <button type="button" data-layout="studio">Studio</button>
+          </div>
+          <button type="button" class="hr-x-btn" id="assignClose" aria-label="Close">×</button>
+        </div>
       </div>
       <div id="assignHost" class="hr-modal-scroll"></div>
     </div>
