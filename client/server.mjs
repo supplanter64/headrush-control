@@ -1286,7 +1286,7 @@ async function hcChainSnapshot() {
 async function hcSwitchesView() {
   const { rigName, chain } = await hcChainSnapshot();
   const switches = await hcStore.listEnriched(rigName, chain);
-  return { rig: rigName, switches };
+  return { rig: rigName, switches, chain };
 }
 
 function broadcastHcSwitches() {
@@ -1312,8 +1312,8 @@ async function triggerHcSwitch({ n, press } = {}) {
     }
   }
   const switches = await hcStore.listEnriched(rigName, chain);
-  broadcast('hc_switches', { rig: rigName, switches });
-  return { ok: true, rig: rigName, ...plan, switches };
+  broadcast('hc_switches', { rig: rigName, switches, chain });
+  return { ok: true, rig: rigName, ...plan, switches, chain };
 }
 
 async function stepRig(delta, force) {
@@ -2884,24 +2884,24 @@ export const server = http.createServer(async (req, res) => {
       const { rigName, chain } = await hcChainSnapshot();
       const added = await hcStore.add(rigName, body);
       const switches = await hcStore.listEnriched(rigName, chain);
-      broadcast('hc_switches', { rig: rigName, switches });
-      return json(res, 200, { ok: true, rig: rigName, added, switches });
+      broadcast('hc_switches', { rig: rigName, switches, chain });
+      return json(res, 200, { ok: true, rig: rigName, added, switches, chain });
     }
     if (url.pathname === '/api/hc-switches/update' && req.method === 'POST') {
       const { n, patch } = await readBody(req);
       const { rigName, chain } = await hcChainSnapshot();
       const updated = await hcStore.update(rigName, n, patch ?? {});
       const switches = await hcStore.listEnriched(rigName, chain);
-      broadcast('hc_switches', { rig: rigName, switches });
-      return json(res, 200, { ok: true, rig: rigName, updated, switches });
+      broadcast('hc_switches', { rig: rigName, switches, chain });
+      return json(res, 200, { ok: true, rig: rigName, updated, switches, chain });
     }
     if (url.pathname === '/api/hc-switches/remove' && req.method === 'POST') {
       const { n } = await readBody(req);
       const { rigName, chain } = await hcChainSnapshot();
       await hcStore.remove(rigName, n);
       const switches = await hcStore.listEnriched(rigName, chain);
-      broadcast('hc_switches', { rig: rigName, switches });
-      return json(res, 200, { ok: true, rig: rigName, switches });
+      broadcast('hc_switches', { rig: rigName, switches, chain });
+      return json(res, 200, { ok: true, rig: rigName, switches, chain });
     }
     if (url.pathname === '/api/hc-switches/trigger' && req.method === 'POST') {
       return json(res, 200, await triggerHcSwitch(await readBody(req)));

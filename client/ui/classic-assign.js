@@ -970,10 +970,17 @@ export function createClassicAssignController({ container, presetCache, getChain
     const hcSection = renderHcSwitchesSection({
       rigName: st.hc?.rig || '',
       switches: st.hc?.switches ?? [],
-      chain: st.data.chain ?? getChain?.() ?? [],
+      chain: st.hc?.chain?.length ? st.hc.chain : (st.data.chain ?? getChain?.() ?? []),
       presetCache,
       sceneTabs: st.hcSceneTabs,
-      onUpdated: (res) => { st.hc = { rig: res.rig ?? st.hc.rig, switches: res.switches ?? [] }; render(); },
+      onUpdated: (res) => {
+        st.hc = {
+          rig: res.rig ?? st.hc.rig,
+          switches: res.switches ?? [],
+          chain: res.chain ?? st.hc.chain ?? [],
+        };
+        render();
+      },
       toast,
     });
     const wrap = el('div', { class: 'ha-wrap-with-hc' }, root, hcSection);

@@ -793,6 +793,8 @@ describe('Bridge server API & validation paths', () => {
     const init = await api('/api/hc-switches');
     assert.equal(init.status, 200);
     assert.equal(Array.isArray(init.json.switches), true);
+    assert.equal(Array.isArray(init.json.chain), true);
+    assert.ok(init.json.chain.some((s) => s.name === 'Anxiety OD' && s.path));
 
     const added = await api('/api/hc-switches/add', { mode: 'toggle', module: 'Anxiety OD', label: 'Lead OD', color: 5 });
     assert.equal(added.status, 200);
