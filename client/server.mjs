@@ -128,7 +128,20 @@ setInterval(() => {
 // API leave dirty=false, and loading another rig then silently throws them away. So the
 // bridge keeps its own flag: set on any write from the UI, cleared when a different rig loads.
 let edited = false;
-const setEdited = (v) => { if (edited !== v) { edited = v; broadcast('edited', { edited }); } };
+// Some HeadRush firmware builds (notably Flex Prime with NAM / Volume pedal rigs) briefly
+// flip /Evil/API/Rigs.dirty back to true ~700-1800ms after saveRig or loadRig with zero user
+// edits. Track a short post-load/post-save settle window so spurious hardware dirty bounces
+// are suppressed until an actual edit occurs (either via the bridge or on the touchscreen).
+let cleanRigUntil = 0;
+let unitDirtySuppressed = false;
+const markRigCleanWindow = (ms = 3500) => {
+  cleanRigUntil = Date.now() + ms;
+  unitDirtySuppressed = false;
+};
+const setEdited = (v) => {
+  if (v) unitDirtySuppressed = false;
+  if (edited !== v) { edited = v; broadcast('edited', { edited }); }
+};
 const history = new UndoHistory({ maxEntries: 50, coalesceMs: 1500 });
 const hcStore = new HcSwitchStore({ dataDir: DATA_DIR });
 const broadcastHistory = () => broadcast('history', history.summary());
@@ -231,9 +244,23 @@ async function toggleCompareHistory() {
 hr.on('change', (c) => {
   if (c.path === '/Evil/API/Rigs' && c.prop === 'loadedID') {
     setEdited(false);
+    markRigCleanWindow();
     clearHistory();
     hcStore.resetRuntime();
     broadcastHcSwitches();
+  }
+  if (c.path === '/Evil/API/Rigs' && c.prop === 'dirty') {
+    if (c.value === true && !edited && Date.now() < cleanRigUntil) {
+      unitDirtySuppressed = true;
+      broadcast('change', { ...c, value: false });
+      return;
+    }
+    if (c.value === false) unitDirtySuppressed = false;
+  } else if (unitDirtySuppressed && Date.now() >= cleanRigUntil) {
+    const isPatchEdit = c.path.startsWith('/Evil/Engine/Patch/') && c.prop !== 'Curve';
+    const isHwAssignEdit = (c.path === '/Evil/Engine/FootSwitch' || c.path === '/Evil/Engine/Pedal1' || c.path === '/Evil/Engine/Pedal2')
+      && !/^ModuleList\d+$/.test(c.prop);
+    if (isPatchEdit || isHwAssignEdit) unitDirtySuppressed = false;
   }
   broadcast('change', c);
 });
@@ -471,7 +498,7 @@ async function rigsView() {
     setlist: { id: s.loadedID, name: s.loadedID ? s.loadedName : 'All rigs' },
     // The rigs in the current view: the loaded setlist, or every rig when setlist id is "".
     rigs: r.RigIds.map((id, i) => ({ id, sr: r.RigSrIds[i] ?? '', name: r.RigNames[i], color: r.RigColors?.[i] ?? 0 })),
-    loaded: { id: r.loadedID, sr: r.loadedSrID, name: r.loadedName, dirty: r.dirty, color: r.loadedColor ?? 0 },
+    loaded: { id: r.loadedID, sr: r.loadedSrID, name: r.loadedName, dirty: unitDirtySuppressed ? false : r.dirty, color: r.loadedColor ?? 0 },
     palette: PALETTE,
     edited,
   };
@@ -481,7 +508,8 @@ async function rigsView() {
 // the unit raises its save dialog (RigSaveDialog.displayDialog) and waits for cancel/discard.
 async function loadRig(id, sr, force) {
   if (edited && !force) return { needsConfirm: true };
-  await hr.call(RIGS, 'loadRigConfirm', [id, sr ?? '']);
+  const skipUnitDialog = unitDirtySuppressed && !edited;
+  await hr.call(RIGS, skipUnitDialog ? 'loadRig' : 'loadRigConfirm', [id, sr ?? '']);
   // Wait for either the new rig to finish loading (NAM/SuperClone rigs can take ~0.5–1.5s)
   // or the unit's unsaved-changes dialog to appear.
   const deadline = Date.now() + 2500;
@@ -498,6 +526,7 @@ async function loadRig(id, sr, force) {
   }
   if (!dialog) {
     setEdited(false);
+    markRigCleanWindow();
     clearHistory();
     broadcast('structure', { notification: 'rigLoaded', id });
   }
@@ -507,6 +536,7 @@ async function loadRig(id, sr, force) {
 // Saving. saveRig overwrites the loaded rig's file. saveRigAs creates a new rig file, loads
 // it, and adds it to the current setlist (not when viewing "All rigs").
 async function saveRig() {
+  markRigCleanWindow();
   const ok = await hr.call(RIGS, 'saveRig', []);
   if (!ok) throw new Error('the unit refused to save this rig');
   setEdited(false);
@@ -523,6 +553,7 @@ async function saveRigAs(name) {
   if (r.AllRigNames.some((n) => n.toLowerCase() === clean.toLowerCase())) {
     throw Object.assign(new Error(`a rig called "${clean}" already exists`), { status: 409 });
   }
+  markRigCleanWindow();
   const ok = await hr.call(RIGS, 'saveRigAs', [clean, -1]);
   if (!ok) throw new Error('the unit refused to save the new rig');
   setEdited(false);
@@ -2583,7 +2614,7 @@ async function state() {
     capabilitiesView(rigsRaw),
   ]);
   return {
-    rig: rigs.loaded,
+    rig: { ...rigs.loaded, dirty: unitDirtySuppressed ? false : rigs.loaded.dirty },
     capabilities,
     routing: c.Routing,
     doubleSwitch: c.DoubleSwitch === true,
