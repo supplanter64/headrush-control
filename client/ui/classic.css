@@ -769,8 +769,8 @@ body.hr-classic {
   flex: 1;
   display: grid;
   place-items: center;
-  color: var(--hr-dim);
-  font-size: 14px;
+  color: var(--hr-muted);
+  font-size: 15.5px;
   font-style: italic;
 }
 
