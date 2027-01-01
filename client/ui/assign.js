@@ -1,6 +1,7 @@
 // Hardware Assignments view: Footswitches & Scenes (FS 1-6/8/10), HeadRush Control (HC 1-12), + Expression Pedals (Pedal 1 & 2).
 // Renders inside #editor (full width) so 6 footswitch cards and 4 pedal slots have room to breathe.
 import { renderHcSwitchesSection } from './hc-editor.js';
+import { createColorSelect, isColorSelectOpen } from './color-select.js';
 
 const el = (tag, attrs = {}, ...kids) => {
   const n = document.createElement(tag);
@@ -35,6 +36,7 @@ export function createAssignController({ container, presetCache, modal, toast, o
 
   const isInteracting = () => {
     if (container.classList.contains('is-dragging')) return true;
+    if (isColorSelectOpen()) return true;
     const a = document.activeElement;
     return !!(a && container.contains(a) && a.matches('input, select, textarea'));
   };
@@ -447,9 +449,12 @@ export function createAssignController({ container, presetCache, modal, toast, o
         const prefix = sIdx === 2 ? 'State2' : '';
         const sc = sIdx === 2 ? sw.scene2 : sw.scene1;
 
-        const colSel = el('select', { onchange: () => saveFs(sw.n, { [`${prefix}MacroColour${sw.n}`]: +colSel.value }) },
-          ...palette.map((name, i) => el('option', { value: String(i) }, name)));
-        colSel.value = String(sc.colour);
+        const colSel = createColorSelect({
+          options: palette.map((name, i) => ({ value: i, label: name, hex: COLOURS[name] ?? COLOURS.Off })),
+          value: sc.colour,
+          ariaLabel: `FS ${sw.n} State ${sIdx} LED color`,
+          onChange: (val) => saveFs(sw.n, { [`${prefix}MacroColour${sw.n}`]: +val }),
+        });
 
         const stateBar = el('div', { class: 'scene-bar' },
           el('div', { class: 'seg' },

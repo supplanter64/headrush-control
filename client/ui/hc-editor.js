@@ -1,5 +1,6 @@
 // Reusable HeadRush Control (HC 1..12) Virtual Footswitch Editor.
 // Shared between Studio Hardware Assign (assign.js) and Classic Hardware Assign (classic-assign.js).
+import { createColorSelect } from './color-select.js';
 
 const el = (tag, attrs = {}, ...kids) => {
   const n = document.createElement(tag);
@@ -158,11 +159,13 @@ export function renderHcSwitchesSection({ rigName, switches, chain, presetCache,
       onchange: () => updateSwitch(sw.n, { label: lblInp.value.trim() }),
     });
 
-    const colSel = el('select', {
-      'aria-label': `HC ${sw.n} color`,
-      onchange: () => updateSwitch(sw.n, { color: +colSel.value }),
-    }, ...HC_COLOURS.map(([name], i) => el('option', { value: String(i) }, name)));
-    colSel.value = String(sw.color ?? 1);
+    const hcColorOpts = HC_COLOURS.map(([name, hex], i) => ({ value: i, label: name, hex }));
+    const colSel = createColorSelect({
+      options: hcColorOpts,
+      value: sw.color ?? 1,
+      ariaLabel: `HC ${sw.n} color`,
+      onChange: (val) => updateSwitch(sw.n, { color: +val }),
+    });
 
     let modeBody;
     if (sw.mode === 'toggle' || sw.mode === 'hold') {
@@ -226,10 +229,12 @@ export function renderHcSwitchesSection({ rigName, switches, chain, presetCache,
         onchange: () => patchState({ name: stNameInp.value.trim() }),
       });
 
-      const stColSel = el('select', {
-        onchange: () => patchState({ color: +stColSel.value }),
-      }, ...HC_COLOURS.map(([name], i) => el('option', { value: String(i) }, name)));
-      stColSel.value = String(stObj.color ?? 1);
+      const stColSel = createColorSelect({
+        options: hcColorOpts,
+        value: stObj.color ?? 1,
+        ariaLabel: `HC ${sw.n} State ${activeIdx + 1} color`,
+        onChange: (val) => patchState({ color: +val }),
+      });
 
       const slotRows = activeBlocks.map((b) => {
         const cur = slotMap.get(b.slot) ?? { slot: b.slot, action: 0, preset: '' };

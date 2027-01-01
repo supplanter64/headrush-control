@@ -1459,3 +1459,36 @@ html[data-theme="sunlight"] .hs-danger-btn { color: #a81c17; }
   width: 100%; background: var(--bg); color: var(--text);
   border: 1px solid var(--line); border-radius: 5px; padding: 4px 6px; font-size: 11.5px;
 }
+
+/* ---- Color Swatch Select Dropdown (rounded color square + name) ---- */
+.cselect-btn {
+  display: inline-flex; align-items: center; gap: 8px; width: 100%; min-width: 116px;
+  background: var(--bg); color: var(--text);
+  border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font-size: 12.5px;
+  cursor: pointer; text-align: left;
+}
+.cselect-btn:hover, .cselect-btn.open { border-color: var(--accent); }
+.cselect-lbl { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cselect-caret { color: var(--muted); font-size: 11px; flex: none; }
+.cselect-swatch {
+  width: 14px; height: 14px; border-radius: 4px; flex: none;
+  border: 1px solid rgba(255, 255, 255, .24);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .2);
+}
+.cselect-menu {
+  position: fixed; z-index: 120; max-height: 280px; overflow-y: auto;
+  padding: 4px; border-radius: 9px;
+  background: var(--panel); border: 1px solid var(--btn-line);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, .55);
+  display: flex; flex-direction: column; gap: 2px;
+}
+.cselect-item {
+  display: flex; align-items: center; gap: 9px; width: 100%;
+  border: 0; border-radius: 6px; background: transparent; color: var(--text);
+  padding: 6px 9px; font-size: 12.5px; cursor: pointer; text-align: left;
+}
+.cselect-item:hover { background: var(--panel-2); }
+.cselect-item.active { background: color-mix(in srgb, var(--accent) 18%, var(--panel-2)); font-weight: 600; }
+.cselect-item-lbl { flex: 1; white-space: nowrap; }
+html[data-theme="sunlight"] .cselect-swatch { border-color: rgba(15, 23, 32, .25); }
+html[data-theme="sunlight"] .cselect-menu { box-shadow: 0 12px 30px rgba(15, 23, 32, .18); }
