@@ -788,4 +788,29 @@ describe('Bridge server API & validation paths', () => {
       assert.match(po.json.error, /Linux/i);
     }
   });
+
+  it('supports CRUD and triggering of virtual HeadRush Control (HC) switches via /api/hc-switches*', async () => {
+    const init = await api('/api/hc-switches');
+    assert.equal(init.status, 200);
+    assert.equal(Array.isArray(init.json.switches), true);
+
+    const added = await api('/api/hc-switches/add', { mode: 'toggle', module: 'Anxiety OD', label: 'Lead OD', color: 5 });
+    assert.equal(added.status, 200);
+    assert.equal(added.json.added.n, 1);
+    assert.equal(added.json.switches.length, 1);
+    assert.equal(added.json.switches[0].label, 'Lead OD');
+
+    const trig = await api('/api/hc-switches/trigger', { n: 1 });
+    assert.equal(trig.status, 200);
+    assert.equal(trig.json.ok, true);
+    assert.equal(trig.json.mode, 'toggle');
+
+    const upd = await api('/api/hc-switches/update', { n: 1, patch: { mode: 'hold', label: 'Momentary OD' } });
+    assert.equal(upd.status, 200);
+    assert.equal(upd.json.updated.mode, 'hold');
+
+    const rem = await api('/api/hc-switches/remove', { n: 1 });
+    assert.equal(rem.status, 200);
+    assert.equal(rem.json.switches.length, 0);
+  });
 });

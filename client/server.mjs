@@ -1267,7 +1267,14 @@ async function pressFootswitch(n) {
 async function hcChainSnapshot() {
   const [r, c, b] = await Promise.all([hr.get(RIGS), hr.get(CHAIN), hr.get(BLOCKS)]);
   const rigName = String(r.loadedName ?? '').trim();
-  const rawChain = chainOf(c, b.ModuleTypes);
+  const types = Array.isArray(b.ModuleTypes) ? b.ModuleTypes : [];
+  const rawChain = Array.from({ length: 14 }, (_, idx) => {
+    const slot = idx + 1;
+    const typeIdx = c[`ModuleType${slot}`] ?? 0;
+    const name = typeIdx > 0 ? types[typeIdx] : null;
+    if (!name || name === 'Empty Slot') return { slot, name: null, path: null };
+    return { slot, name, path: HeadRush.blockPath(name) };
+  });
   const withOn = await Promise.all(rawChain.map(async (s) => {
     if (!s.path) return s;
     const v = await hr.get(s.path).catch(() => ({}));
