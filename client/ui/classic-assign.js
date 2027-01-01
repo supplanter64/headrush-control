@@ -955,8 +955,27 @@ export function createClassicAssignController({ container, presetCache, getChain
         bodyNode));
   }
 
+  function captureScrollState() {
+    const inner = new Map();
+    container.querySelectorAll('.hc-card[data-hc] .hc-scene-slots').forEach((el) => {
+      const n = el.closest('.hc-card[data-hc]')?.dataset.hc;
+      if (n) inner.set(`hc:${n}`, el.scrollTop);
+    });
+    return { inner, containerTop: container.scrollTop };
+  }
+
+  function restoreScrollState(snap) {
+    if (!snap) return;
+    container.querySelectorAll('.hc-card[data-hc] .hc-scene-slots').forEach((el) => {
+      const n = el.closest('.hc-card[data-hc]')?.dataset.hc;
+      if (n && snap.inner.has(`hc:${n}`)) el.scrollTop = snap.inner.get(`hc:${n}`);
+    });
+    if (snap.containerTop) container.scrollTop = snap.containerTop;
+  }
+
   function render() {
     if (!st.data) return;
+    const scrollSnap = captureScrollState();
     const count = st.data.switches.length;
     const cols = count === 10 ? 5 : count === 8 ? 4 : 3;
 
@@ -974,6 +993,7 @@ export function createClassicAssignController({ container, presetCache, getChain
       presetCache,
       sceneTabs: st.hcSceneTabs,
       onUpdated: (res) => {
+        lastLocalSave = performance.now();
         st.hc = {
           rig: res.rig ?? st.hc.rig,
           switches: res.switches ?? [],
@@ -993,6 +1013,7 @@ export function createClassicAssignController({ container, presetCache, getChain
 
     if (layerEl) container.replaceChildren(wrap, layerEl);
     else container.replaceChildren(wrap);
+    restoreScrollState(scrollSnap);
   }
 
   function refreshSoon() {

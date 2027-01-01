@@ -170,8 +170,38 @@ export function createAssignController({ container, presetCache, modal, toast, o
     window.addEventListener('pointercancel', end);
   }
 
+  function captureScrollState() {
+    const inner = new Map();
+    container.querySelectorAll('.fs-card[data-fs] .scene-slots').forEach((el) => {
+      const n = el.closest('.fs-card[data-fs]')?.dataset.fs;
+      if (n) inner.set(`fs:${n}`, el.scrollTop);
+    });
+    container.querySelectorAll('.hc-card[data-hc] .hc-scene-slots').forEach((el) => {
+      const n = el.closest('.hc-card[data-hc]')?.dataset.hc;
+      if (n) inner.set(`hc:${n}`, el.scrollTop);
+    });
+    return { inner, containerTop: container.scrollTop, winX: window.scrollX, winY: window.scrollY };
+  }
+
+  function restoreScrollState(snap) {
+    if (!snap) return;
+    container.querySelectorAll('.fs-card[data-fs] .scene-slots').forEach((el) => {
+      const n = el.closest('.fs-card[data-fs]')?.dataset.fs;
+      if (n && snap.inner.has(`fs:${n}`)) el.scrollTop = snap.inner.get(`fs:${n}`);
+    });
+    container.querySelectorAll('.hc-card[data-hc] .hc-scene-slots').forEach((el) => {
+      const n = el.closest('.hc-card[data-hc]')?.dataset.hc;
+      if (n && snap.inner.has(`hc:${n}`)) el.scrollTop = snap.inner.get(`hc:${n}`);
+    });
+    if (snap.containerTop) container.scrollTop = snap.containerTop;
+    if (window.scrollY !== snap.winY || window.scrollX !== snap.winX) {
+      window.scrollTo(snap.winX, snap.winY);
+    }
+  }
+
   function render() {
     if (!st.open || !st.data) return;
+    const scrollSnap = captureScrollState();
     const count = st.data.switches.length;
     const model = st.data.capabilities?.modelName;
     const subText = [model, `${count} footswitches${st.data.banks === 2 ? ' (Bank A 1–5 · Bank B 6–10)' : ''}`, 'expression pedals']
@@ -207,6 +237,7 @@ export function createAssignController({ container, presetCache, modal, toast, o
             presetCache,
             sceneTabs: st.hcSceneTabs,
             onUpdated: (res) => {
+              lastLocalSave = performance.now();
               st.hc = {
                 rig: res.rig ?? st.hc.rig,
                 switches: res.switches ?? [],
@@ -218,6 +249,7 @@ export function createAssignController({ container, presetCache, modal, toast, o
           })
         : st.tab === 'pedal' ? renderPedals() : renderExtAmpMidi();
     container.replaceChildren(head, body);
+    restoreScrollState(scrollSnap);
   }
 
   async function saveExtAmp(body) {
