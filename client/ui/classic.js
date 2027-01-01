@@ -2033,10 +2033,9 @@ $('#btnNewRig').addEventListener('click', () => switchRig((force) => post('/api/
 $('#saveRig').addEventListener('click', async () => {
   try {
     await post('/api/rig/save', { expectId: S.rigs?.loaded?.id });
-    if (S.state?.rig) S.state.rig.dirty = false;
     S.edited = false;
-    renderHeader();
     toast('Rig saved', true);
+    await Promise.all([refresh(), loadRigs()]);
   } catch (e) { toast(e.message); }
 });
 
