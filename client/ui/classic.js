@@ -2274,7 +2274,10 @@ async function refresh() {
   S.state = await r.json();
   const rigChanged = prevRigId && S.state.rig?.id && S.state.rig.id !== prevRigId;
 
-  const fs = await fetch('/api/footswitches').then((x) => (x.ok ? x.json() : [])).catch(() => []);
+  const [fs, hc] = await Promise.all([
+    fetch('/api/footswitches').then((x) => (x.ok ? x.json() : [])).catch(() => []),
+    fetch('/api/hc-switches').then((x) => (x.ok ? x.json() : { switches: [] })).catch(() => ({ switches: [] })),
+  ]);
   S.fsMap = {};
   S.fsTip = {};
   const addBadge = (mod, tag, tip) => {
@@ -2286,6 +2289,12 @@ async function refresh() {
     if (f.mode === 'toggle' || f.mode === 'hold') addBadge(f.module, `FS${f.n}`, `FS${f.n}`);
     else if (f.mode === 'scene' && Array.isArray(f.sceneModules)) {
       for (const mod of f.sceneModules) addBadge(mod, `S${f.n}`, `FS${f.n} Scene`);
+    }
+  }
+  for (const h of hc?.switches ?? []) {
+    if (h.mode === 'toggle' || h.mode === 'hold') addBadge(h.module, `HC${h.n}`, `HC ${h.n}`);
+    else if (h.mode === 'scene' && Array.isArray(h.sceneModules)) {
+      for (const mod of h.sceneModules) addBadge(mod, `HCS${h.n}`, `HC ${h.n} Scene`);
     }
   }
 
@@ -2366,6 +2375,7 @@ function connect() {
   es.addEventListener('history', (e) => { S.history = JSON.parse(e.data); renderHistoryControls(); });
   es.addEventListener('units', (e) => connPanel.onUnitsEvent(JSON.parse(e.data)));
   es.addEventListener('hotspot', (e) => connPanel.onHotspotEvent(JSON.parse(e.data)));
+  es.addEventListener('hc_switches', (e) => { assignCtrl.onHcSwitchesChange(JSON.parse(e.data)); refreshSoon(); });
   es.addEventListener('device', (e) => {
     const d = JSON.parse(e.data);
     connPanel.onDeviceEvent(d);

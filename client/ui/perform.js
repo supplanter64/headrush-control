@@ -31,6 +31,7 @@ const COLOURS = {
 const S = {
   rigs: null,
   switches: [],
+  hcSwitches: [],
   bank: window.innerWidth <= 640 ? 'A' : 'all', // 'all' | 'A' | 'B' (used on 10-switch Core)
   edited: false,
   tuner: { on: false },
@@ -93,9 +94,9 @@ async function step(delta) {
       const c = await modal('Unsaved changes on the unit', 'The unit is asking whether to keep changes to this rig. Save on the unit if you want to keep them.',
         [{ label: 'Cancel' }, { label: 'Discard and switch', danger: true }]);
       await post('/api/rig/dialog', { action: c === 'Cancel' ? 'cancel' : 'discard' });
-      if (c !== 'Cancel') await Promise.all([loadRigs(), loadSwitches(), loadState()]);
+      if (c !== 'Cancel') await Promise.all([loadRigs(), loadSwitches(), loadHcSwitches(), loadState()]);
     } else {
-      await Promise.all([loadRigs(), loadSwitches(), loadState()]);
+      await Promise.all([loadRigs(), loadSwitches(), loadHcSwitches(), loadState()]);
     }
   } catch (e) { toast(e.message); }
 }
@@ -213,6 +214,77 @@ async function press(f) {
   try { await post('/api/footswitch', { n: f.n }); } catch (e) { toast(e.message); loadSwitches(); }
 }
 
+// ---- HeadRush Control (HC) Virtual Switches ---------------------------------------------
+async function loadHcSwitches() {
+  try {
+    const r = await fetch('/api/hc-switches');
+    if (!r.ok) return;
+    const d = await r.json();
+    S.hcSwitches = Array.isArray(d.switches) ? d.switches : [];
+    renderHcSwitches();
+  } catch {}
+}
+
+function renderHcSwitches() {
+  const sec = $('#hcSection');
+  const grid = $('#hcSwitches');
+  if (!sec || !grid) return;
+  const list = S.hcSwitches;
+  sec.hidden = !list.length;
+  if (!list.length) return;
+  const cols = list.length >= 5 ? 'cols-5' : list.length === 4 ? 'cols-4' : 'cols-3';
+  grid.className = `switches hc-switches ${cols}`;
+  grid.replaceChildren(...list.map((h) => {
+    const lit = h.mode === 'scene' ? h.active : h.on;
+    const sub = h.mode === 'scene' ? 'HC Scene' : h.mode === 'hold' ? 'HC Hold' : (h.module && h.module !== h.displayLabel ? h.module : 'HC Toggle');
+    const btn = el('button', {
+      type: 'button',
+      class: `fs hc-fs ${lit ? 'lit' : ''}`,
+      style: `--c: ${h.colorHex || COLOURS.Green}`,
+      'data-hc': String(h.n),
+      'aria-pressed': String(!!lit),
+    },
+      el('span', { class: 'fs-num' }, `HC ${h.n}`),
+      h.mode === 'scene' && h.active && h.sceneStates > 1 ? el('span', { class: 'fs-state' }, `State ${(h.state ?? 0) + 1}`) : '',
+      el('span', { class: 'fs-text' }, h.displayLabel || `HC ${h.n}`),
+      el('span', { class: 'fs-sub' }, sub));
+
+    if (h.mode === 'hold') {
+      let holding = false;
+      const release = () => {
+        if (!holding) return;
+        holding = false;
+        triggerHc(h.n, false);
+      };
+      btn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        holding = true;
+        triggerHc(h.n, true);
+      });
+      btn.addEventListener('pointerup', release);
+      btn.addEventListener('pointercancel', release);
+      btn.addEventListener('pointerleave', release);
+    } else {
+      btn.addEventListener('click', () => triggerHc(h.n));
+    }
+    return btn;
+  }));
+}
+
+async function triggerHc(n, pressState) {
+  const sw = S.hcSwitches.find((x) => x.n === n);
+  if (!sw) return;
+  if (sw.mode !== 'hold' && pressState === false) return;
+  try {
+    const body = sw.mode === 'hold' && typeof pressState === 'boolean' ? { n, press: pressState } : { n };
+    const res = await post('/api/hc-switches/trigger', body);
+    if (Array.isArray(res.switches)) {
+      S.hcSwitches = res.switches;
+      renderHcSwitches();
+    }
+  } catch (e) { toast(e.message); loadHcSwitches(); }
+}
+
 // ---- Tuner ------------------------------------------------------------------------------
 function renderTuner() {
   const t = S.tuner;
@@ -236,12 +308,15 @@ async function setTuner(on) {
 }
 
 // ---- Live -------------------------------------------------------------------------------
-let rigT, fsT, stateT;
+let rigT, fsT, hcT, stateT;
 const soon = (fn, t) => { clearTimeout(t); return setTimeout(fn, 200); };
 
 function onChange({ path, prop, value }) {
   if (path === '/Evil/API/Rigs' && ['loadedID', 'loadedSrID', 'loadedName', 'RigIds', 'dirty'].includes(prop)) {
-    rigT = soon(loadRigs, rigT); fsT = soon(loadSwitches, fsT); stateT = soon(loadState, stateT); return;
+    rigT = soon(loadRigs, rigT); fsT = soon(loadSwitches, fsT); hcT = soon(loadHcSwitches, hcT); stateT = soon(loadState, stateT); return;
+  }
+  if (prop === 'On' && S.hcSwitches.length) {
+    hcT = soon(loadHcSwitches, hcT);
   }
   if (path === '/Evil/API/Setlists') { rigT = soon(loadRigs, rigT); return; }
   if (path === '/Evil/Engine/Patch/Chain' && prop === 'DoubleSwitch') {
@@ -299,14 +374,18 @@ const micPanel = initMicPanel({ button: $('#micBtn'), toast });
 function connect() {
   const es = new EventSource('/events');
   es.addEventListener('change', (e) => onChange(JSON.parse(e.data)));
-  es.addEventListener('structure', () => { rigT = soon(loadRigs, rigT); fsT = soon(loadSwitches, fsT); stateT = soon(loadState, stateT); });
+  es.addEventListener('structure', () => { rigT = soon(loadRigs, rigT); fsT = soon(loadSwitches, fsT); hcT = soon(loadHcSwitches, hcT); stateT = soon(loadState, stateT); });
   es.addEventListener('edited', (e) => { S.edited = JSON.parse(e.data).edited; renderRig(); });
   es.addEventListener('units', (e) => connPanel.onUnitsEvent(JSON.parse(e.data)));
   es.addEventListener('hotspot', (e) => connPanel.onHotspotEvent(JSON.parse(e.data)));
+  es.addEventListener('hc_switches', (e) => {
+    const d = JSON.parse(e.data);
+    if (Array.isArray(d?.switches)) { S.hcSwitches = d.switches; renderHcSwitches(); }
+  });
   es.addEventListener('device', (e) => {
     const d = JSON.parse(e.data);
     connPanel.onDeviceEvent(d);
-    if (d.connected) { loadRigs(); loadSwitches(); loadState(); drumsPanel.reload(); eqPanel.reload(); micPanel.reload(); }
+    if (d.connected) { loadRigs(); loadSwitches(); loadHcSwitches(); loadState(); drumsPanel.reload(); eqPanel.reload(); micPanel.reload(); }
   });
   es.onerror = () => { $('#conn').className = 'conn off'; $('#connText').textContent = 'Bridge offline'; };
 }
@@ -329,8 +408,10 @@ $('#themeBtn')?.addEventListener('click', () => {
 initPerformControls({
   button: $('#ctrlBtn'),
   getSwitchCount: () => S.switches.length || 6,
+  getHcSwitches: () => S.hcSwitches,
   toast,
-  onAction: (id) => {
+  onAction: (id, opts = {}) => {
+    if (opts.press === false && !id.startsWith('hc')) return;
     if (id === 'prevRig') step(-1);
     else if (id === 'nextRig') step(1);
     else if (id === 'tuner') setTuner(!S.tuner.on);
@@ -349,6 +430,9 @@ initPerformControls({
       if (!f) return;
       const usable = f.mode === 'scene' || (f.mode === 'toggle' && f.module && f.module !== 'Unassigned');
       if (usable) press(f);
+    } else if (id.startsWith('hc')) {
+      const n = Number(id.slice(2));
+      triggerHc(n, opts.press);
     }
   },
 });
@@ -356,7 +440,7 @@ initPerformControls({
 // Keep the screen awake on stage (works on localhost/https; silently skipped elsewhere).
 async function wake() { try { await navigator.wakeLock?.request('screen'); } catch {} }
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') { wake(); loadRigs(); loadSwitches(); loadState(); }
+  if (document.visibilityState === 'visible') { wake(); loadRigs(); loadSwitches(); loadHcSwitches(); loadState(); }
 });
 wake();
 
@@ -364,4 +448,5 @@ fetch('/api/tuner').then((r) => r.json()).then((t) => { S.tuner = t; renderTuner
 loadState();
 loadRigs();
 loadSwitches();
+loadHcSwitches();
 connect();

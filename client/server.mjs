@@ -14,6 +14,7 @@ import { qrTerminal } from './ui/qr.js';
 import { extractSchema, diffSchemas } from '../scripts/api-snapshot.mjs';
 import { UndoHistory } from './history.mjs';
 import { HotspotManager } from './hotspot.mjs';
+import { HcSwitchStore } from './hc-switches.mjs';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const BIND = process.env.BIND ?? '0.0.0.0'; // set BIND=127.0.0.1 for localhost-only
@@ -120,6 +121,7 @@ setInterval(() => {
 let edited = false;
 const setEdited = (v) => { if (edited !== v) { edited = v; broadcast('edited', { edited }); } };
 const history = new UndoHistory({ maxEntries: 50, coalesceMs: 1500 });
+const hcStore = new HcSwitchStore({ dataDir: DATA_DIR });
 const broadcastHistory = () => broadcast('history', history.summary());
 const recordHistory = (entry) => { history.record(entry); broadcastHistory(); };
 const clearHistory = () => { history.clear(); broadcastHistory(); };
@@ -218,7 +220,12 @@ async function toggleCompareHistory() {
 }
 
 hr.on('change', (c) => {
-  if (c.path === '/Evil/API/Rigs' && c.prop === 'loadedID') { setEdited(false); clearHistory(); }
+  if (c.path === '/Evil/API/Rigs' && c.prop === 'loadedID') {
+    setEdited(false);
+    clearHistory();
+    hcStore.resetRuntime();
+    broadcastHcSwitches();
+  }
   broadcast('change', c);
 });
 hr.on('notification', (m) => { if (m.notification !== 'propertyValueChanged') broadcast('structure', m); });
@@ -533,12 +540,15 @@ async function renameRig({ id, name }) {
   if (!clean) throw Object.assign(new Error('give the rig a name'), { status: 400 });
   const r = await hr.get(RIGS);
   const targetId = id || r.loadedID;
+  const oldIdx = (r.AllRigIds ?? []).indexOf(targetId);
+  const oldName = oldIdx >= 0 ? r.AllRigNames?.[oldIdx] : r.loadedName;
   const dup = r.AllRigNames.some((n, i) => r.AllRigIds[i] !== targetId && n.toLowerCase() === clean.toLowerCase());
   if (dup) throw Object.assign(new Error(`a rig called "${clean}" already exists`), { status: 409 });
   const ok = !id || id === r.loadedID
     ? await hr.call(RIGS, 'renameLoadedRig', [clean])
     : await hr.call(RIGS, 'renameRig', [id, clean]);
   if (ok === false) throw new Error('the unit refused to rename this rig');
+  if (oldName) await hcStore.renameRig(oldName, clean).catch(() => {});
   return { ok: true, id: targetId, name: clean };
 }
 
@@ -1251,6 +1261,52 @@ async function pressFootswitch(n) {
     return hr.setParams(FS, { [`FootSwitchOn${n}`]: !f[`FootSwitchOn${n}`] });
   }
   throw Object.assign(new Error('hold-mode switches can only be used on the unit'), { status: 400 });
+}
+
+// ---- Virtual "HeadRush Control" (HC) Switches -------------------------------------------
+async function hcChainSnapshot() {
+  const [r, c, b] = await Promise.all([hr.get(RIGS), hr.get(CHAIN), hr.get(BLOCKS)]);
+  const rigName = String(r.loadedName ?? '').trim();
+  const rawChain = chainOf(c, b.ModuleTypes);
+  const withOn = await Promise.all(rawChain.map(async (s) => {
+    if (!s.path) return s;
+    const v = await hr.get(s.path).catch(() => ({}));
+    return { ...s, on: !!v.On };
+  }));
+  return { rigName, chain: withOn };
+}
+
+async function hcSwitchesView() {
+  const { rigName, chain } = await hcChainSnapshot();
+  const switches = await hcStore.listEnriched(rigName, chain);
+  return { rig: rigName, switches };
+}
+
+function broadcastHcSwitches() {
+  if (!clients.size || !hr.status().connected) return;
+  hcSwitchesView().then((v) => broadcast('hc_switches', v)).catch(() => {});
+}
+
+async function triggerHcSwitch({ n, press } = {}) {
+  const { rigName, chain } = await hcChainSnapshot();
+  const plan = await hcStore.planTrigger(rigName, n, { press, chain });
+  const presetActions = plan.actions.filter((a) => a.kind === 'preset');
+  const bypassActions = plan.actions.filter((a) => a.kind === 'bypass');
+  if (presetActions.length) {
+    await Promise.all(presetActions.map((a) =>
+      hr.call(BLOCKS, 'loadBlockPreset', [a.name, a.preset, 0]).catch(() => {})));
+  }
+  if (bypassActions.length) {
+    await Promise.all(bypassActions.map((a) =>
+      hr.setParams(a.path, { On: a.on })));
+    for (const a of bypassActions) {
+      const slot = chain.find((s) => s.slot === a.slot);
+      if (slot) slot.on = a.on;
+    }
+  }
+  const switches = await hcStore.listEnriched(rigName, chain);
+  broadcast('hc_switches', { rig: rigName, switches });
+  return { ok: true, rig: rigName, ...plan, switches };
 }
 
 async function stepRig(delta, force) {
@@ -2812,6 +2868,36 @@ export const server = http.createServer(async (req, res) => {
       const { n } = await readBody(req);
       await pressFootswitch(n);
       return json(res, 200, { ok: true });
+    }
+    if (url.pathname === '/api/hc-switches' && req.method === 'GET') {
+      return json(res, 200, await hcSwitchesView());
+    }
+    if (url.pathname === '/api/hc-switches/add' && req.method === 'POST') {
+      const body = await readBody(req);
+      const { rigName, chain } = await hcChainSnapshot();
+      const added = await hcStore.add(rigName, body);
+      const switches = await hcStore.listEnriched(rigName, chain);
+      broadcast('hc_switches', { rig: rigName, switches });
+      return json(res, 200, { ok: true, rig: rigName, added, switches });
+    }
+    if (url.pathname === '/api/hc-switches/update' && req.method === 'POST') {
+      const { n, patch } = await readBody(req);
+      const { rigName, chain } = await hcChainSnapshot();
+      const updated = await hcStore.update(rigName, n, patch ?? {});
+      const switches = await hcStore.listEnriched(rigName, chain);
+      broadcast('hc_switches', { rig: rigName, switches });
+      return json(res, 200, { ok: true, rig: rigName, updated, switches });
+    }
+    if (url.pathname === '/api/hc-switches/remove' && req.method === 'POST') {
+      const { n } = await readBody(req);
+      const { rigName, chain } = await hcChainSnapshot();
+      await hcStore.remove(rigName, n);
+      const switches = await hcStore.listEnriched(rigName, chain);
+      broadcast('hc_switches', { rig: rigName, switches });
+      return json(res, 200, { ok: true, rig: rigName, switches });
+    }
+    if (url.pathname === '/api/hc-switches/trigger' && req.method === 'POST') {
+      return json(res, 200, await triggerHcSwitch(await readBody(req)));
     }
     if (url.pathname === '/api/tuner') {
       if (req.method === 'POST') {

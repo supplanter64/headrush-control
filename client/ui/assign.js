@@ -1,5 +1,6 @@
-// Hardware Assignments view: Footswitches & Scenes (FS 1-6) + Expression Pedals (Pedal 1 & 2).
+// Hardware Assignments view: Footswitches & Scenes (FS 1-6/8/10), HeadRush Control (HC 1-12), + Expression Pedals (Pedal 1 & 2).
 // Renders inside #editor (full width) so 6 footswitch cards and 4 pedal slots have room to breathe.
+import { renderHcSwitchesSection } from './hc-editor.js';
 
 const el = (tag, attrs = {}, ...kids) => {
   const n = document.createElement(tag);
@@ -27,7 +28,7 @@ const COLOURS = {
 };
 
 export function createAssignController({ container, presetCache, modal, toast, onClose }) {
-  const st = { open: false, tab: 'fs', bank: 'all', pedal: 1, data: null, extAmp: null, midi: null, sceneTab: Array(12).fill(1) };
+  const st = { open: false, tab: 'fs', bank: 'all', pedal: 1, data: null, extAmp: null, midi: null, hc: { rig: '', switches: [] }, hcSceneTabs: new Map(), sceneTab: Array(12).fill(1) };
   let reloadTimer = null;
   let pendingRefresh = false;
   let lastLocalSave = 0;
@@ -50,15 +51,17 @@ export function createAssignController({ container, presetCache, modal, toast, o
   });
 
   async function load() {
-    const [r, ea, md] = await Promise.all([
+    const [r, ea, md, hc] = await Promise.all([
       fetch('/api/assign'),
       fetch('/api/extamp').then((x) => (x.ok ? x.json() : { available: false })).catch(() => ({ available: false })),
       fetch('/api/midi').then((x) => (x.ok ? x.json() : null)).catch(() => null),
+      fetch('/api/hc-switches').then((x) => (x.ok ? x.json() : { rig: '', switches: [] })).catch(() => ({ rig: '', switches: [] })),
     ]);
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? 'could not read hardware assignments');
     st.data = await r.json();
     st.extAmp = ea;
     st.midi = md;
+    st.hc = hc;
     if (st.open) {
       if (isInteracting()) { pendingRefresh = true; return; }
       render();
@@ -175,12 +178,14 @@ export function createAssignController({ container, presetCache, modal, toast, o
       .filter(Boolean).join(' · ');
 
     const midiTabLabel = st.extAmp?.available ? 'Ext Amp & MIDI' : 'MIDI Out';
+    const hcCount = st.hc?.switches?.length ?? 0;
     const head = el('div', { class: 'assign-head' },
       el('div', {},
         el('h2', {}, 'Hardware Assignments'),
         el('div', { class: 'sub' }, subText)),
       el('div', { class: 'seg' },
         el('button', { class: st.tab === 'fs' ? 'active' : '', onclick: () => { st.tab = 'fs'; render(); } }, `Footswitches (1–${count})`),
+        el('button', { class: st.tab === 'hc' ? 'active' : '', onclick: () => { st.tab = 'hc'; render(); } }, hcCount ? `HeadRush Control (${hcCount})` : 'HeadRush Control'),
         el('button', { class: st.tab === 'pedal' ? 'active' : '', onclick: () => { st.tab = 'pedal'; render(); } }, 'Expression Pedals'),
         el('button', { class: st.tab === 'midi' ? 'active' : '', onclick: () => { st.tab = 'midi'; render(); } }, midiTabLabel)),
       st.tab === 'fs' && st.data.banks === 2
@@ -192,7 +197,19 @@ export function createAssignController({ container, presetCache, modal, toast, o
       el('div', { class: 'spacer' }),
       el('button', { class: 'ghost', onclick: () => { close(); onClose?.(); } }, 'Close'));
 
-    const body = st.tab === 'fs' ? renderSwitches() : st.tab === 'pedal' ? renderPedals() : renderExtAmpMidi();
+    const body = st.tab === 'fs'
+      ? renderSwitches()
+      : st.tab === 'hc'
+        ? renderHcSwitchesSection({
+            rigName: st.hc?.rig || '',
+            switches: st.hc?.switches ?? [],
+            chain: st.data.chain ?? [],
+            presetCache,
+            sceneTabs: st.hcSceneTabs,
+            onUpdated: (res) => { st.hc = { rig: res.rig ?? st.hc.rig, switches: res.switches ?? [] }; render(); },
+            toast,
+          })
+        : st.tab === 'pedal' ? renderPedals() : renderExtAmpMidi();
     container.replaceChildren(head, body);
   }
 
@@ -612,5 +629,10 @@ export function createAssignController({ container, presetCache, modal, toast, o
     close,
     refreshSoon,
     onFootSwitchChange,
+    onHcSwitchesChange(hc) {
+      if (!hc) return;
+      st.hc = hc;
+      if (st.open && st.tab === 'hc' && !isInteracting()) render();
+    },
   };
 }

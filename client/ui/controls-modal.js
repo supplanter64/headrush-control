@@ -23,6 +23,7 @@ const ACTIONS = [
   { id: 'toggleDual', label: 'Switch Dual A / B' },
   { id: 'cycleBank', label: 'Cycle Bank (Core)', bankedOnly: true },
   ...Array.from({ length: 10 }, (_, i) => ({ id: `fs${i + 1}`, label: `Footswitch ${i + 1}`, fs: i + 1 })),
+  ...Array.from({ length: 12 }, (_, i) => ({ id: `hc${i + 1}`, label: `HeadRush Control · HC ${i + 1}`, hc: i + 1 })),
 ];
 
 const el = (tag, attrs = {}, ...kids) => {
@@ -71,12 +72,23 @@ export function parseMidiMessage(data) {
   return null;
 }
 
+export function parseMidiRelease(data) {
+  if (!data || data.length < 2) return null;
+  const status = data[0] & 0xf0;
+  const ch = (data[0] & 0x0f) + 1;
+  const d1 = data[1];
+  const d2 = data[2] ?? 0;
+  if (status === 0xb0 && d2 < 64) return { type: 'cc', ch, num: d1, val: d2 };
+  if (status === 0x80 || (status === 0x90 && d2 === 0)) return { type: 'note', ch, num: d1, val: 0 };
+  return null;
+}
+
 function loadJson(key, fallback) {
   try { return { ...fallback, ...JSON.parse(localStorage.getItem(key) || '{}') }; }
   catch { return { ...fallback }; }
 }
 
-export function initPerformControls({ button, getSwitchCount, onAction, toast }) {
+export function initPerformControls({ button, getSwitchCount, getHcSwitches, onAction, toast }) {
   let keys = loadJson(KEYS_STORAGE, DEFAULT_KEYS);
   const midiState = loadJson(MIDI_STORAGE, { enabled: false, deviceId: '', bindings: {} });
   if (!midiState.bindings || typeof midiState.bindings !== 'object') midiState.bindings = {};
@@ -93,7 +105,16 @@ export function initPerformControls({ button, getSwitchCount, onAction, toast })
 
   const visibleActions = () => {
     const count = getSwitchCount?.() || 6;
-    return ACTIONS.filter((a) => (!a.fs || a.fs <= count) && (!a.bankedOnly || count === 10));
+    const hcList = getHcSwitches?.() ?? [];
+    const maxHc = Math.max(6, ...hcList.map((s) => s.n || 0));
+    const hcByN = new Map(hcList.map((s) => [s.n, s]));
+    return ACTIONS
+      .filter((a) => (!a.fs || a.fs <= count) && (!a.bankedOnly || count === 10) && (!a.hc || a.hc <= maxHc))
+      .map((a) => {
+        if (!a.hc) return a;
+        const sw = hcByN.get(a.hc);
+        return sw ? { ...a, label: `HC ${a.hc} · ${sw.displayLabel || sw.label || sw.module || sw.mode}` } : a;
+      });
   };
 
   // ---- Modal DOM ----
@@ -121,12 +142,24 @@ export function initPerformControls({ button, getSwitchCount, onAction, toast })
   function handleMidiEvent(port, e) {
     if (midiState.deviceId && port.id !== midiState.deviceId) return;
     const msg = parseMidiMessage(e.data);
-    if (!msg) return;
+    if (!msg) {
+      if (!midiState.enabled || learningMidi) return;
+      const rel = parseMidiRelease(e.data);
+      if (!rel) return;
+      for (const [actionId, b] of Object.entries(midiState.bindings)) {
+        if (!b) continue;
+        if (b.type === rel.type && b.num === rel.num && (!b.ch || b.ch === rel.ch)) {
+          onAction(actionId, { press: false });
+          break;
+        }
+      }
+      return;
+    }
     lastMidiText = `${port.name || 'MIDI'}: ${msg.text}`;
     if (learningMidi) {
       midiState.bindings[learningMidi] = { type: msg.type, ch: msg.ch, num: msg.num };
       saveMidi();
-      const action = ACTIONS.find((a) => a.id === learningMidi);
+      const action = visibleActions().find((a) => a.id === learningMidi) ?? ACTIONS.find((a) => a.id === learningMidi);
       learningMidi = null;
       toast?.(`Bound ${action?.label ?? 'action'} to ${msg.text}`, true);
       if (!modal.hidden) render();
@@ -140,7 +173,7 @@ export function initPerformControls({ button, getSwitchCount, onAction, toast })
     for (const [actionId, b] of Object.entries(midiState.bindings)) {
       if (!b) continue;
       if (b.type === msg.type && b.num === msg.num && (!b.ch || b.ch === msg.ch)) {
-        onAction(actionId);
+        onAction(actionId, { press: true });
         break;
       }
     }
@@ -310,11 +343,25 @@ export function initPerformControls({ button, getSwitchCount, onAction, toast })
     const eqModal = document.querySelector('#globalEqModal');
     if (eqModal && !eqModal.hidden) return;
     if (e.target.matches('input, select, textarea')) return;
+    if (e.repeat) return;
     const k = normalizeKey(e.key);
     for (const a of visibleActions()) {
       if (keys[a.id] && normalizeKey(keys[a.id]) === k) {
         e.preventDefault();
-        onAction(a.id);
+        onAction(a.id, { press: true });
+        return;
+      }
+    }
+  });
+
+  document.addEventListener('keyup', (e) => {
+    if (learningKey || !modal.hidden) return;
+    if (e.target.matches('input, select, textarea')) return;
+    const k = normalizeKey(e.key);
+    for (const a of visibleActions()) {
+      if (a.hc && keys[a.id] && normalizeKey(keys[a.id]) === k) {
+        e.preventDefault();
+        onAction(a.id, { press: false });
         return;
       }
     }

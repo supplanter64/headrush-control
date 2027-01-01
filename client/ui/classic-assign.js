@@ -1,6 +1,7 @@
 // Clean-room recreation of the HeadRush Hardware Assign workflow & layered forms
 // (Main Pedalboard Grid + Footswitch Assignment + Layered Scene Editor + MIDI Out Messages + Pedal Assignment).
 import { catInfo } from './chain.js';
+import { renderHcSwitchesSection } from './hc-editor.js';
 
 const el = (tag, attrs = {}, ...kids) => {
   const n = document.createElement(tag);
@@ -76,6 +77,8 @@ export function createClassicAssignController({ container, presetCache, getChain
     data: null,
     extAmp: null,
     midi: null,
+    hc: { rig: '', switches: [] },
+    hcSceneTabs: new Map(),
     pedalNum: 1,
     editingLabelN: null,
     labelDraft: '',
@@ -99,15 +102,17 @@ export function createClassicAssignController({ container, presetCache, getChain
   };
 
   async function load() {
-    const [r, ea, md] = await Promise.all([
+    const [r, ea, md, hc] = await Promise.all([
       fetch('/api/assign'),
       fetch('/api/extamp').then((x) => (x.ok ? x.json() : { available: false })).catch(() => ({ available: false })),
       fetch('/api/midi').then((x) => (x.ok ? x.json() : null)).catch(() => null),
+      fetch('/api/hc-switches').then((x) => (x.ok ? x.json() : { rig: '', switches: [] })).catch(() => ({ rig: '', switches: [] })),
     ]);
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? 'Could not load hardware assignments');
     st.data = await r.json();
     st.extAmp = ea;
     st.midi = md;
+    st.hc = hc;
     if (st.open) render();
   }
 
@@ -962,6 +967,16 @@ export function createClassicAssignController({ container, presetCache, getChain
       el('div', { class: 'ha-board-with-colors' }, fsGrid, renderRigColorStrip()));
 
     const root = el('div', { class: 'ha-root' }, leftSide, renderPedalPanel());
+    const hcSection = renderHcSwitchesSection({
+      rigName: st.hc?.rig || '',
+      switches: st.hc?.switches ?? [],
+      chain: st.data.chain ?? getChain?.() ?? [],
+      presetCache,
+      sceneTabs: st.hcSceneTabs,
+      onUpdated: (res) => { st.hc = { rig: res.rig ?? st.hc.rig, switches: res.switches ?? [] }; render(); },
+      toast,
+    });
+    const wrap = el('div', { class: 'ha-wrap-with-hc' }, root, hcSection);
 
     let layerEl = null;
     if (st.layer?.kind === 'fsPick') layerEl = renderFsPickerLayer();
@@ -969,8 +984,8 @@ export function createClassicAssignController({ container, presetCache, getChain
     else if (st.layer?.kind === 'midi') layerEl = renderMidiLayer();
     else if (st.layer?.kind === 'pedalPick') layerEl = renderPedalPickerLayer();
 
-    if (layerEl) container.replaceChildren(root, layerEl);
-    else container.replaceChildren(root);
+    if (layerEl) container.replaceChildren(wrap, layerEl);
+    else container.replaceChildren(wrap);
   }
 
   function refreshSoon() {
@@ -1012,5 +1027,10 @@ export function createClassicAssignController({ container, presetCache, getChain
     get isOpen() { return st.open; },
     refreshSoon,
     onFootSwitchChange,
+    onHcSwitchesChange(hc) {
+      if (!hc) return;
+      st.hc = hc;
+      if (st.open && !isInteracting()) render();
+    },
   };
 }
