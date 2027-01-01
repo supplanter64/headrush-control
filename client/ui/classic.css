@@ -392,6 +392,10 @@ body.hr-classic {
   border-left: 1px solid #2d2d38;
   color: var(--hr-muted);
 }
+.hr-zoom-fit.active {
+  color: var(--hr-mint);
+  background: rgba(16, 214, 154, 0.12);
+}
 .hr-zoom-btn:hover,
 .hr-zoom-val:hover,
 .hr-zoom-fit:hover { background: #2c2c38; color: #fff; }

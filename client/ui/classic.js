@@ -495,19 +495,41 @@ function buildSlotNode(slotNum) {
   return node;
 }
 
+let chainZoomMode = localStorage.getItem('classicChainZoomMode') === 'manual' ? 'manual' : 'fit';
 let chainZoom = (() => {
   const saved = parseFloat(localStorage.getItem('classicChainZoom') || '1');
   return Number.isFinite(saved) ? Math.max(0.45, Math.min(2.25, saved)) : 1;
 })();
 let lastBaseBoard = { width: 888, height: 392 };
 
-function applyChainZoom(nextZoom, { persist = true, anchor = null } = {}) {
+function computeFitZoom(baseW, baseH) {
+  const sc = $('#hrBoardScroll');
+  if (!sc || !sc.clientWidth || !sc.clientHeight || !baseW || !baseH) return chainZoom;
+  const availW = Math.max(220, sc.clientWidth - 48);
+  const availH = Math.max(160, sc.clientHeight - 80);
+  const fit = Math.min(availW / baseW, availH / baseH, 1.45);
+  return Math.round(Math.max(0.45, Math.min(2.25, fit)) * 100) / 100;
+}
+
+function syncZoomControls() {
+  const pct = `${Math.round(chainZoom * 100)}%`;
+  if ($('#zoomResetBtn')) $('#zoomResetBtn').textContent = pct;
+  if ($('#zoomOutBtn')) $('#zoomOutBtn').disabled = chainZoom <= 0.451;
+  if ($('#zoomInBtn')) $('#zoomInBtn').disabled = chainZoom >= 2.249;
+  if ($('#zoomFitBtn')) $('#zoomFitBtn').classList.toggle('active', chainZoomMode === 'fit');
+}
+
+function applyChainZoom(nextZoom, { persist = true, anchor = null, mode = 'manual' } = {}) {
   const clamped = Math.round(Math.max(0.45, Math.min(2.25, nextZoom)) * 100) / 100;
   const sc = $('#hrBoardScroll');
   const prevZoom = chainZoom;
+  chainZoomMode = mode;
   chainZoom = clamped;
   if (persist) {
-    try { localStorage.setItem('classicChainZoom', String(chainZoom)); } catch {}
+    try {
+      localStorage.setItem('classicChainZoomMode', chainZoomMode);
+      localStorage.setItem('classicChainZoom', String(chainZoom));
+    } catch {}
   }
 
   let ratioX = 0.5, ratioY = 0.5;
@@ -530,32 +552,31 @@ function applyChainZoom(nextZoom, { persist = true, anchor = null } = {}) {
     });
   }
 
-  const pct = `${Math.round(chainZoom * 100)}%`;
-  if ($('#zoomResetBtn')) $('#zoomResetBtn').textContent = pct;
-  if ($('#zoomOutBtn')) $('#zoomOutBtn').disabled = chainZoom <= 0.451;
-  if ($('#zoomInBtn')) $('#zoomInBtn').disabled = chainZoom >= 2.249;
+  syncZoomControls();
 }
 
 function fitChainToView() {
-  const sc = $('#hrBoardScroll');
-  if (!sc || !lastBaseBoard.width || !lastBaseBoard.height) return;
-  const availW = Math.max(240, sc.clientWidth - 52);
-  const availH = Math.max(180, sc.clientHeight - 84);
-  const fit = Math.min(availW / lastBaseBoard.width, availH / lastBaseBoard.height, 1.35);
-  applyChainZoom(Math.max(0.45, Math.min(2.25, fit)));
+  const fit = computeFitZoom(lastBaseBoard.width, lastBaseBoard.height);
+  applyChainZoom(fit, { mode: 'fit' });
 }
 
-$('#zoomInBtn')?.addEventListener('click', () => applyChainZoom(chainZoom + 0.15));
-$('#zoomOutBtn')?.addEventListener('click', () => applyChainZoom(chainZoom - 0.15));
-$('#zoomResetBtn')?.addEventListener('click', () => applyChainZoom(1));
+$('#zoomInBtn')?.addEventListener('click', () => applyChainZoom(chainZoom + 0.15, { mode: 'manual' }));
+$('#zoomOutBtn')?.addEventListener('click', () => applyChainZoom(chainZoom - 0.15, { mode: 'manual' }));
+$('#zoomResetBtn')?.addEventListener('click', () => applyChainZoom(1, { mode: 'manual' }));
 $('#zoomFitBtn')?.addEventListener('click', fitChainToView);
+
+if (typeof ResizeObserver !== 'undefined' && $('#hrBoardScroll')) {
+  new ResizeObserver(() => {
+    if (S.state && chainZoomMode === 'fit') renderBoard();
+  }).observe($('#hrBoardScroll'));
+}
 
 // Trackpad pinch-to-zoom / Ctrl+Wheel on the signal chain canvas
 $('#hrBoardScroll')?.addEventListener('wheel', (e) => {
   if (!e.ctrlKey && !e.metaKey) return;
   e.preventDefault();
   const delta = e.deltaY < 0 ? 0.1 : -0.1;
-  applyChainZoom(chainZoom + delta, { anchor: { x: e.clientX, y: e.clientY } });
+  applyChainZoom(chainZoom + delta, { anchor: { x: e.clientX, y: e.clientY }, mode: 'manual' });
 }, { passive: false });
 
 // Compute exact clean-room layout coordinates (in 100% base pixels) for ALL 10 HeadRush routings!
@@ -732,11 +753,13 @@ function renderBoardLayoutOnly() {
 
 function renderBoard() {
   if (!S.state) return;
+  if (chainZoomMode === 'fit') {
+    const L = computeClassicBoardLayout(S.state.routing ?? 0);
+    lastBaseBoard = { width: L.width, height: L.height };
+    chainZoom = computeFitZoom(L.width, L.height);
+  }
   renderBoardLayoutOnly();
-  const pct = `${Math.round(chainZoom * 100)}%`;
-  if ($('#zoomResetBtn')) $('#zoomResetBtn').textContent = pct;
-  if ($('#zoomOutBtn')) $('#zoomOutBtn').disabled = chainZoom <= 0.451;
-  if ($('#zoomInBtn')) $('#zoomInBtn').disabled = chainZoom >= 2.249;
+  syncZoomControls();
 }
 window.addEventListener('resize', () => {
   if (S.state) renderBoard();
