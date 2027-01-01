@@ -1622,10 +1622,12 @@ const step = (delta) => switchRig(() => post('/api/rig/step', { delta, force: S.
 async function saveCurrent() {
   const name = S.state?.rig.name;
   if (!name) return;
-  const c = await modal(`Save “${name}”?`,
-    'This overwrites the rig on the unit with its current settings. It can’t be undone from here.',
-    [{ label: 'Cancel' }, { label: 'Save', primary: true, run: () => post('/api/rig/save', { expectId: S.rigs?.loaded.id }) }]);
-  if (c === 'Save') toast2(`Saved “${name}”`);
+  try {
+    await post('/api/rig/save', { expectId: S.rigs?.loaded.id });
+    toast2(`Saved “${name}”`);
+  } catch (e) {
+    toast(e.message);
+  }
 }
 
 async function saveAs() {
